@@ -2,11 +2,94 @@
 <html lang="mr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Maag</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Maag · माग</title>
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>माग · Maag</h1>
-  <p>API is running. The voice screen comes next. Try <a href="/docs">/docs</a>.</p>
+  <header class="bar">
+    <button id="back" class="icon-btn" type="button" aria-label="मागे (Back)" hidden>←</button>
+    <div class="brand"><span class="brand-mr">माग</span><span class="brand-en">Maag</span></div>
+    <div id="who" class="who"></div>
+    <div id="lang" class="lang" role="group" aria-label="बोलण्याची भाषा (Speech language)" hidden>
+      <button type="button" class="lang-btn" data-lang="mr-IN">मराठी</button>
+      <button type="button" class="lang-btn" data-lang="hi-IN">हिंदी</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Role picker -->
+    <section id="picker" class="screen">
+      <h1 class="title">तुम्ही कोण? <span class="en">Who are you?</span></h1>
+      <p class="section-label">विणकर <span class="en">Weaver</span></p>
+      <div id="weaver-cards" class="cards"></div>
+      <p class="section-label">मालक <span class="en">Owner</span></p>
+      <button id="owner-card" type="button" class="card card-owner">
+        <span class="card-name">मालक</span>
+        <span class="card-sub">हिशोब आणि प्रश्न · Accounts and questions</span>
+      </button>
+    </section>
+
+    <!-- Talk screen, shared by weaver and owner -->
+    <section id="talk" class="screen" hidden>
+      <div id="no-voice" class="notice" hidden>
+        <strong>Use Chrome for voice</strong>
+        <span>आवाजासाठी Chrome वापरा. खाली लिहूनही चालेल.</span>
+      </div>
+      <div id="mic-blocked" class="notice" hidden>
+        <strong>मायक्रोफोनला परवानगी द्या</strong>
+        <span>Allow the microphone in the address bar, then try again.</span>
+      </div>
+
+      <div id="card" class="result" hidden aria-live="polite">
+        <div id="tiles" class="tiles"></div>
+        <p id="card-text" class="card-text"></p>
+        <div id="yesno" class="yesno" hidden>
+          <button id="yes" type="button" class="btn btn-yes">हो <span class="en">Yes</span></button>
+          <button id="no" type="button" class="btn btn-no">नाही <span class="en">No</span></button>
+        </div>
+        <button id="cancel" type="button" class="btn-link" hidden>रद्द करा · Cancel</button>
+        <button id="replay" type="button" class="icon-btn replay" aria-label="पुन्हा ऐका (Hear again)">🔊</button>
+      </div>
+
+      <!-- Shown after two failed tries, right under the card so it needs no scrolling. -->
+      <div id="keypad" class="keypad" hidden>
+        <p id="pad-label" class="pad-label"></p>
+        <output id="pad-value" class="pad-value">&nbsp;</output>
+        <div id="pad-grid" class="pad-grid"></div>
+      </div>
+
+      <p id="live" class="live" aria-live="polite"></p>
+
+      <div id="mic-wrap" class="mic-wrap">
+        <button id="mic" type="button" class="mic" aria-label="दाबून ठेवा आणि बोला (Hold and speak)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg>
+        </button>
+        <p id="mic-hint" class="mic-hint">दाबून ठेवा आणि बोला</p>
+      </div>
+
+      <form id="text-form" class="text-form" hidden autocomplete="off">
+        <label for="text-input" class="sr-only">लिहा (Type)</label>
+        <input id="text-input" type="text" lang="mr" placeholder="उदा. सात नंबरवर आज 42 मीटर">
+        <button type="submit" class="btn btn-send">पाठवा</button>
+      </form>
+      <button id="text-toggle" type="button" class="btn-link small">⌨ लिहून सांगा · Type instead</button>
+
+      <div id="examples" class="examples" hidden></div>
+
+      <section id="summary" class="summary" hidden>
+        <h2>या आठवड्याचा हिशोब <span class="en">Last 7 days</span></h2>
+        <table>
+          <thead><tr><th scope="col">विणकर</th><th scope="col">मीटर</th><th scope="col">रुपये</th></tr></thead>
+          <tbody id="summary-body"></tbody>
+          <tfoot id="summary-foot"></tfoot>
+        </table>
+        <p id="summary-rate" class="rate"></p>
+      </section>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
 </body>
 </html>

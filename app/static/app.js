@@ -1,0 +1,450 @@
+// Maag front end: role picker, hold-to-talk, read-back, yes/no, number pad, owner table.
+// Plain JS, no build step. All understanding happens on the server (/api/*).
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+
+const REASONS = {
+  warp_break: "ताणा तुटला", weft_break: "बाणा तुटला", beam_change: "बीम बदल",
+  power_cut: "लाईट गेली", mechanical: "मशीन बिघाड", yarn_shortage: "धागा संपला", other: "बंद",
+};
+const OWNER_EXAMPLES = [
+  "गणेशचे या आठवड्याचे किती पैसे?",
+  "आज सगळ्यात कमी कोणत्या मागावर?",
+  "आज किती वेळ बंद होते?",
+];
+const TEXT = {
+  hold: "दाबून ठेवा आणि बोला",
+  holdAnswer: "दाबून ठेवा आणि उत्तर सांगा",
+  holdYesNo: "हो / नाही बोला, किंवा बटण दाबा",
+  holdOwner: "दाबून ठेवा आणि प्रश्न विचारा",
+  listening: "ऐकतोय…",
+  heardNothing: "काहीच ऐकू आले नाही. पुन्हा बोला.",
+  notUnderstood: "समजले नाही.",
+  offline: "सर्व्हरशी संपर्क झाला नाही. पुन्हा प्रयत्न करा.",
+  padLoom: "माग नंबर · Loom",
+  padMetres: "मीटर · Metres",
+};
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const params = new URLSearchParams(location.search);
+
+const state = {
+  role: null,          // "weaver" | "owner"
+  weaver: null,        // {id, name, display_name}
+  lang: store("lang") || "mr-IN",
+  entry: null,         // last /api/parse or /api/confirm reply for a pending entry
+  fails: 0,            // consecutive failed tries
+  padOn: false,        // number pad shown (after 2 failed tries)
+  pad: { value: "", loom: null },
+  textOn: !SR || params.has("text"),
+  lastSpoken: "",
+  busy: false,
+};
+
+// --- small helpers -----------------------------------------------------
+
+function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem("maag." + key);
+    localStorage.setItem("maag." + key, value);
+  } catch (_) { return null; }
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  };
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  return res.json();
+}
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+// --- text to speech ----------------------------------------------------
+
+let voices = [];
+function loadVoices() { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }
+if (window.speechSynthesis) {
+  loadVoices();
+  speechSynthesis.addEventListener("voiceschanged", loadVoices);
+}
+
+function pickVoice() {
+  const find = (prefix) => voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(prefix));
+  return find("mr") || find("hi") || null;  // Marathi, else Hindi, else browser default
+}
+
+function speak(text) {
+  state.lastSpoken = text;
+  if (!window.speechSynthesis || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const voice = pickVoice();
+  if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "mr-IN"; }
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+
+// --- speech recognition: hold to talk ----------------------------------
+
+let session = null;  // one object per press, so late events from an old press are ignored
+
+function startListening() {
+  if (!SR || session || state.busy) return;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const rec = new SR();
+  rec.lang = state.lang;
+  rec.interimResults = true;
+  rec.continuous = true;      // keep listening while the button is held
+  rec.maxAlternatives = 5;
+  const me = { rec, results: null, blocked: false };
+  session = me;
+
+  rec.onresult = (e) => {
+    me.results = Array.from(e.results);
+    showLive(me.results.map((r) => r[0].transcript).join(" "), true);
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") me.blocked = true;
+  };
+  rec.onend = () => {
+    if (session !== me) return;
+    session = null;
+    setListening(false);
+    if (me.blocked) return micBlocked();
+    const alts = alternatives(me.results);
+    if (!alts.length) return fail(TEXT.heardNothing);
+    submit(alts);
+  };
+
+  try { rec.start(); } catch (_) { session = null; return; }
+  setListening(true);
+  showLive(TEXT.listening, true);
+}
+
+function stopListening() {
+  if (session) session.rec.stop();
+}
+
+// Build up to 5 whole-utterance alternatives from the recogniser's segments.
+function alternatives(results) {
+  if (!results || !results.length) return [];
+  const n = Math.max(...results.map((r) => r.length));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const text = results.map((r) => (r[i] || r[0]).transcript.trim()).join(" ").trim();
+    if (text && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+function setListening(on) {
+  $("mic").classList.toggle("is-listening", on);
+  $("mic").setAttribute("aria-pressed", String(on));
+}
+
+function micBlocked() {
+  $("mic-blocked").hidden = false;
+  state.textOn = true;
+  render();
+}
+
+// --- talking to the server ---------------------------------------------
+
+async function submit(alts) {
+  if (state.busy) return;
+  state.busy = true;
+  showLive(alts[0], false);
+  try {
+    if (state.role === "owner") {
+      const res = await api("/api/ask", { transcript: alts[0], alternatives: alts.slice(1), role: "owner" });
+      onAnswer(res);
+      loadSummary();
+    } else if (state.entry) {
+      await confirmWith(alts);
+    } else {
+      const res = await api("/api/parse", {
+        transcript: alts[0], alternatives: alts.slice(1),
+        role: "weaver", weaver_id: state.weaver.id, language: state.lang,
+      });
+      onParse(res);
+    }
+  } catch (err) {
+    console.error(err);
+    showCard({ kind: "error", text: TEXT.offline });
+    speak(TEXT.offline);
+  } finally {
+    state.busy = false;
+  }
+}
+
+// An answer the server did not understand changes nothing, so it is safe to
+// try each alternative in turn until one is understood.
+async function confirmWith(alts) {
+  let res;
+  for (const answer of alts) {
+    res = await api("/api/confirm", { entry_id: state.entry.entry_id, answer });
+    if (res.understood) break;
+  }
+  onConfirm(res);
+}
+
+function onParse(res) {
+  if (res.kind === "entry") return onEntry(res);
+  if (res.kind === "answer") return onAnswer(res);
+  fail(res.text);
+}
+
+function onConfirm(res) {
+  if (!res.understood) return fail(`${TEXT.notUnderstood} ${res.text}`);
+  if (res.done) {
+    state.entry = null;
+    state.fails = 0;
+    state.padOn = false;
+    resetPad();
+    const saved = res.entry.status === "confirmed";
+    showCard({ kind: saved ? "done" : "cancel", text: res.text, entry: saved ? res.entry : null });
+    speak(res.text);
+    render();
+    return;
+  }
+  onEntry(res);
+}
+
+function onEntry(res) {
+  state.entry = res;
+  state.fails = 0;
+  resetPad();
+  showCard({ kind: res.ask_field ? "ask" : "confirm", text: res.text, entry: res.entry, askField: res.ask_field });
+  speak(res.text);
+  render();
+}
+
+function onAnswer(res) {
+  state.fails = 0;
+  showCard({ kind: res.data && res.data.error ? "error" : "answer", text: res.text });
+  speak(res.text);
+  render();
+}
+
+function fail(text) {
+  state.fails += 1;
+  if (state.fails >= 2) state.padOn = true;
+  // Keep showing the entry being confirmed; just say we did not get it.
+  const entry = state.entry;
+  showCard({
+    kind: "error", text,
+    entry: entry ? entry.entry : null,
+    askField: entry ? entry.ask_field : null,
+    yesno: entry && !entry.ask_field,
+  });
+  speak(text);
+  render();
+}
+
+// --- rendering ---------------------------------------------------------
+
+function showLive(text, listening) {
+  $("live").textContent = text || "";
+  $("live").classList.toggle("is-listening", !!listening);
+}
+
+function tile(label, value, { asked = false, wide = false } = {}) {
+  return el("div", { className: `tile${asked ? " is-asked" : ""}${wide ? " tile-wide" : ""}` },
+    el("span", { className: "tile-label", textContent: label }),
+    el("span", { className: "tile-value", textContent: value ?? "?" }));
+}
+
+function showCard({ kind, text, entry = null, askField = null, yesno }) {
+  const card = $("card");
+  card.hidden = false;
+  card.className = `result is-${kind}`;
+  const tiles = $("tiles");
+  tiles.replaceChildren();
+  if (entry) {
+    tiles.append(tile("माग", entry.loom, { asked: askField === "loom" }));
+    if (entry.type === "output") {
+      tiles.append(tile("मीटर", entry.metres, { asked: askField === "metres" }));
+    } else {
+      tiles.append(tile("कारण", REASONS[entry.reason] || REASONS.other, { wide: true }));
+    }
+  }
+  $("card-text").textContent = text;
+  const showYesNo = yesno ?? (kind === "confirm");
+  $("yesno").hidden = !showYesNo;
+  $("cancel").hidden = !(state.entry && state.entry.ask_field && kind !== "done");
+}
+
+function render() {
+  const owner = state.role === "owner";
+  const entry = state.entry;
+  $("mic-wrap").hidden = !SR;
+  $("no-voice").hidden = !!SR;
+  $("text-form").hidden = !state.textOn;
+  $("text-input").placeholder = owner ? "उदा. गणेशचे या आठवड्याचे किती पैसे?"
+    : "उदा. सात नंबरवर आज 42 मीटर";
+  $("text-toggle").hidden = !SR || state.textOn;
+  $("examples").hidden = !owner;
+  $("summary").hidden = !owner;
+  $("mic-hint").textContent = owner ? TEXT.holdOwner
+    : !entry ? TEXT.hold : entry.ask_field ? TEXT.holdAnswer : TEXT.holdYesNo;
+
+  // Number pad: after two failed tries, whenever a number is what we need.
+  const needNumber = !owner && (!entry || entry.ask_field);
+  $("keypad").hidden = !(state.padOn && needNumber);
+  if (!$("keypad").hidden) {
+    const field = entry ? entry.ask_field : state.pad.loom === null ? "loom" : "metres";
+    $("pad-label").textContent = field === "loom" ? TEXT.padLoom : TEXT.padMetres;
+    $("pad-value").textContent = state.pad.value || " ";
+  }
+  document.querySelectorAll(".lang-btn").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.lang === state.lang)));
+}
+
+// --- number pad --------------------------------------------------------
+
+function buildPad() {
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"];
+  $("pad-grid").replaceChildren(...keys.map((k) => el("button", {
+    type: "button",
+    className: `pad-key${k === "ok" ? " pad-ok" : ""}${k === "del" ? " pad-del" : ""}`,
+    textContent: k === "del" ? "⌫" : k === "ok" ? "✓" : k,
+    ariaLabel: k === "del" ? "खोडा (Delete)" : k === "ok" ? "ठीक (OK)" : k,
+    onclick: () => padKey(k),
+  })));
+}
+
+function resetPad() { state.pad = { value: "", loom: null }; }
+
+function padKey(k) {
+  const pad = state.pad;
+  if (k === "del") pad.value = pad.value.slice(0, -1);
+  else if (k === "ok") return padSubmit();
+  else if (pad.value.length < 3) pad.value += k;
+  render();
+}
+
+function padSubmit() {
+  const pad = state.pad;
+  if (!pad.value) return;
+  const n = String(parseInt(pad.value, 10));
+  if (state.entry) {           // answering "which loom?" / "how many metres?"
+    pad.value = "";
+    return submit([n]);
+  }
+  if (pad.loom === null) {     // new entry, step 1: loom
+    pad.loom = n;
+    pad.value = "";
+    return render();
+  }
+  const loom = pad.loom;       // step 2: metres
+  resetPad();
+  submit([`माग ${loom} वर ${n} मीटर`]);
+}
+
+// --- owner table -------------------------------------------------------
+
+function rupees(n) { return Number.isInteger(n) ? String(n) : n.toFixed(2); }
+
+async function loadSummary() {
+  try {
+    const s = await api("/api/owner/summary");
+    $("summary-body").replaceChildren(...s.weavers.map((w) => el("tr", {},
+      el("td", { textContent: w.display_name }),
+      el("td", { textContent: w.metres }),
+      el("td", { textContent: `₹${w.pay_text}` }))));
+    $("summary-foot").replaceChildren(el("tr", {},
+      el("td", { textContent: "एकूण" }),
+      el("td", { textContent: s.total_metres }),
+      el("td", { textContent: `₹${rupees(s.total_pay)}` })));
+    $("summary-rate").textContent = `दर ₹${rupees(s.rate)} प्रति मीटर · Rate per metre`;
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+// --- screens -----------------------------------------------------------
+
+async function showPicker() {
+  state.role = null; state.weaver = null; state.entry = null;
+  state.fails = 0; state.padOn = false; resetPad();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  $("picker").hidden = false; $("talk").hidden = true;
+  $("back").hidden = true; $("lang").hidden = true; $("who").textContent = "";
+  try {
+    const weavers = await api("/api/weavers");
+    $("weaver-cards").replaceChildren(...weavers.map((w) => el("button", {
+      type: "button", className: "card",
+      onclick: () => openTalk("weaver", w),
+    }, el("span", { className: "card-name", textContent: w.display_name }),
+       el("span", { className: "card-sub", textContent: w.name }))));
+  } catch (err) {
+    $("weaver-cards").replaceChildren(el("p", { textContent: TEXT.offline }));
+  }
+}
+
+function openTalk(role, weaver = null) {
+  state.role = role; state.weaver = weaver;
+  $("picker").hidden = true; $("talk").hidden = false;
+  $("back").hidden = false; $("lang").hidden = !SR;
+  $("who").textContent = role === "owner" ? "मालक" : weaver.display_name;
+  $("card").hidden = true;
+  showLive("", false);
+  if (role === "owner") loadSummary();
+  render();
+  window.scrollTo(0, 0);
+}
+
+// --- wiring ------------------------------------------------------------
+
+function wire() {
+  const mic = $("mic");
+  mic.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    mic.setPointerCapture?.(e.pointerId);
+    startListening();
+  });
+  ["pointerup", "pointercancel"].forEach((t) => mic.addEventListener(t, stopListening));
+  mic.addEventListener("contextmenu", (e) => e.preventDefault());
+  mic.addEventListener("keydown", (e) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startListening(); }
+  });
+  mic.addEventListener("keyup", (e) => {
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopListening(); }
+  });
+
+  $("yes").addEventListener("click", () => submit(["हो"]));
+  $("no").addEventListener("click", () => submit(["नाही"]));
+  $("cancel").addEventListener("click", () => submit(["नाही"]));
+  $("replay").addEventListener("click", () => speak(state.lastSpoken));
+  $("back").addEventListener("click", showPicker);
+  $("owner-card").addEventListener("click", () => openTalk("owner"));
+  $("text-toggle").addEventListener("click", () => { state.textOn = true; render(); $("text-input").focus(); });
+
+  $("text-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("text-input").value.trim();
+    if (!text) return;
+    $("text-input").value = "";
+    submit([text]);
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => {
+    state.lang = b.dataset.lang;
+    store("lang", state.lang);
+    render();
+  }));
+
+  $("examples").replaceChildren(...OWNER_EXAMPLES.map((q) =>
+    el("button", { type: "button", className: "chip", textContent: q, onclick: () => submit([q]) })));
+  buildPad();
+}
+
+wire();
+showPicker();

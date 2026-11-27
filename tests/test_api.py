@@ -240,3 +240,6 @@ def test_summary_updates_after_confirm(client):
 def test_main_screen(client):
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "Use Chrome for voice" in r.text
+    for path in ("/static/app.js", "/static/style.css"):
+        assert client.get(path).status_code == 200
