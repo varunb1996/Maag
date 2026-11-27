@@ -67,6 +67,13 @@ button:focus-visible, input:focus-visible { outline: 4px solid var(--mic); outli
 .seg button { flex: 1; min-height: 48px; padding: 0 12px; border: 0;
               border-left: 2px solid var(--line); background: transparent; font-size: 19px; }
 .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 800; }
+.seg-voice { flex-basis: 100%; }
+.seg select {
+  flex: 1; min-width: 0; min-height: 48px; padding: 0 10px;
+  border: 0; border-left: 2px solid var(--line); background: transparent;
+  color: var(--text); font: inherit; font-size: 17px;
+}
+.seg select option { background: var(--surface); color: var(--text); }
 
 main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
 

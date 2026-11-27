@@ -81,35 +81,80 @@ function el(tag, props = {}, ...children) {
 
 // --- text to speech ----------------------------------------------------
 
+// Never let an English voice read Marathi: that is what gives the English
+// accent. Only Marathi and Hindi voices are used, best first.
+
 let voices = [];
+let pendingSpeech = null;   // asked to speak before the voice list loaded
+const VOICE_WAIT_MS = 3000;
+const SAMPLE_SPEECH = "माग सात, बेचाळीस मीटर. बरोबर?";
+
+function voiceLang(v) { return v.lang.replace("_", "-").toLowerCase(); }
+
+// Marathi first, then Hindi; within each, natural/online voices first
+// (Edge "Aarohi", "Manohar", "Swara"; Chrome "Google हिन्दी").
+function indianVoices() {
+  const score = (v) => {
+    const lang = voiceLang(v);
+    const base = lang.startsWith("mr") ? 200 : lang.startsWith("hi") ? 100 : 0;
+    return base && base + (/natural|online|google/i.test(v.name) ? 10 : 0);
+  };
+  return voices.map((v) => [score(v), v]).filter(([s]) => s > 0)
+    .sort((a, b) => b[0] - a[0]).map(([, v]) => v);
+}
+
+function pickVoice() {
+  const list = indianVoices();
+  const chosen = store("voice");
+  return list.find((v) => v.voiceURI === chosen) || list[0] || null;
+}
+
 function loadVoices() {
   voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-  // Voices known and none can read Devanagari: say so instead of mangling it.
-  $("no-indic-voice").hidden = !(voices.length && !pickVoice());
+  renderVoices();
+  if (pendingSpeech && voices.length) {
+    const text = pendingSpeech;
+    pendingSpeech = null;
+    speak(text);
+  }
 }
 if (window.speechSynthesis) {
   speechSynthesis.addEventListener("voiceschanged", loadVoices);
 }
 
-function pickVoice() {
-  const find = (prefix) => voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(prefix));
-  return find("mr") || find("hi") || null;  // Marathi, else Hindi
+function renderVoices() {
+  const list = indianVoices();
+  const current = pickVoice();
+  $("voice").replaceChildren(...list.map((v) => el("option", {
+    value: v.voiceURI, textContent: `${v.name} (${v.lang})`, selected: v === current,
+  })));
+  $("voice-seg").hidden = list.length === 0;
+  // Voices known and none can read Devanagari: say so instead of mangling it.
+  $("no-indic-voice").hidden = !(voices.length && !list.length);
 }
 
 // `text` comes from the server's `speech` field: numbers already spelled out
-// in Marathi words, so any Marathi or Hindi voice says बेचाळीस, not "forty-two".
+// in Marathi words, so the voice says बेचाळीस, not "forty-two".
 function speak(text) {
   state.lastSpoken = text;
   if (!window.speechSynthesis || !text) return;
   speechSynthesis.cancel();
+  if (!voices.length) {
+    // Chrome loads voices late. Wait for them rather than let the browser's
+    // default (usually English) voice read it.
+    pendingSpeech = text;
+    setTimeout(() => { if (pendingSpeech === text) pendingSpeech = null; }, VOICE_WAIT_MS);
+    return;
+  }
   const voice = pickVoice();
-  if (!voice && voices.length) return;  // only non-Indian voices here: the screen has the text
+  if (!voice) return;  // only non-Indian voices: the text is on screen
+  // Hindi has no ळ; Hindi voices stumble on it (चाळीस), ल is the nearest sound.
+  const said = voiceLang(voice).startsWith("mr") ? text : text.replace(/ळ/g, "ल");
   try {
-    const u = new SpeechSynthesisUtterance(text);
-    // Before the voice list has loaded, ask for Hindi by language so Chrome
-    // does not fall back to its English default.
-    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "hi-IN"; }
-    u.rate = 0.95;
+    const u = new SpeechSynthesisUtterance(said);
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.rate = 0.9;
     speechSynthesis.speak(u);
   } catch (err) {
     console.warn("speech failed; the text is on screen", err);  // never block the flow
@@ -494,6 +539,10 @@ function wire() {
   }));
   document.querySelectorAll(".digit-btn").forEach((b) =>
     b.addEventListener("click", () => setDigits(b.dataset.digits)));
+  $("voice").addEventListener("change", () => {
+    store("voice", $("voice").value);
+    speak(state.lastSpoken || SAMPLE_SPEECH);   // let them hear the voice they picked
+  });
 
   $("examples").replaceChildren(...OWNER_EXAMPLES.map((q) =>
     el("button", { type: "button", className: "chip", textContent: q, onclick: () => submit([q]) })));
