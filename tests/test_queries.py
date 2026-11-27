@@ -211,6 +211,42 @@ def test_owner_can_ask_about_anyone(conn):
             SEED_METRES[name]
 
 
+# --- a weaver asking about himself ---------------------------------------
+
+@pytest.mark.parametrize("name", WEAVERS)
+def test_my_week_pay_is_the_askers_own(conn, name):
+    result = ask(conn, "my_week_pay", role="weaver", asker=name)
+    week = weaver_week(conn, wid(conn, name), now=NOW)
+    assert result["data"]["weaver"] == name
+    assert result["data"]["metres"] == SEED_METRES[name]
+    assert Decimal(str(result["data"]["pay"])) == week["pay"]
+
+
+def test_my_week_texts(conn):
+    assert ask(conn, "my_week_pay", role="weaver", asker="Ganesh")["text"] == \
+        "गणेश, या आठवड्यात तुमचे 268 मीटर, 670 रुपये."
+    assert ask(conn, "my_week_metres", role="weaver", asker="Suresh")["text"] == \
+        "सुरेश, या आठवड्यात तुमचे 244 मीटर."
+
+
+def test_my_week_counts_only_confirmed(conn):
+    add_output(conn, 1, 50, status="pending")
+    add_output(conn, 2, 10)
+    assert ask(conn, "my_week_metres", role="weaver", asker="Ganesh")["data"]["metres"] == 278
+
+
+@pytest.mark.parametrize("intent", ["my_week_pay", "my_week_metres"])
+def test_owner_asking_my_week_is_asked_whose(conn, intent):
+    result = ask(conn, intent, role="owner")
+    assert result["data"] == {"error": "need_weaver"}
+    assert not re.search(r"\d", result["text"])
+
+
+def test_my_week_without_identity_gets_nothing(conn):
+    result = ask(conn, "my_week_pay", role="weaver", asker=None)
+    assert result["data"] == {"error": "not_allowed"}
+
+
 # --- lowest loom today --------------------------------------------------
 
 def test_lowest_loom_today_from_seed(conn):

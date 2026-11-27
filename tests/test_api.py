@@ -1,6 +1,7 @@
 """End-to-end API tests with FastAPI's TestClient, on a fresh in-memory DB."""
 
 import re
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -178,6 +179,97 @@ def test_stoppage_flow(client):
     assert done["entry"]["type"] == "stop" and done["entry"]["reason"] == "warp_break"
     # The open stop is counted from now, so the total cannot drop.
     assert ask(client, "सात नंबर आज किती वेळ बंद होता?")["data"]["minutes"] >= before
+
+
+class Clock:
+    """A clock the test can move forward."""
+    def __init__(self, now):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def timed():
+    clock = Clock(datetime(2026, 11, 27, 15, 0))  # seed: loom 7 already stopped 40 min today
+    with TestClient(create_app(db_path=":memory:", clock=clock)) as c:
+        yield c, clock
+
+
+LOOM7_TIME_Q = "सात नंबर आज किती वेळ बंद होता?"
+
+
+def test_stop_then_running_again_records_the_stoppage(timed):
+    client, clock = timed
+    assert ask(client, LOOM7_TIME_Q)["data"]["minutes"] == 40
+
+    got = parse(client, "सात नंबर बंद, ताणा तुटला")
+    assert got["text"] == "माग 7 बंद, ताणा तुटला. बरोबर?"
+    assert confirm(client, got["entry_id"], "हो")["entry"]["status"] == "confirmed"
+
+    clock.now += timedelta(minutes=30)
+    assert ask(client, LOOM7_TIME_Q)["data"]["minutes"] == 70   # still stopped: counts to now
+
+    got = parse(client, "सात चालू झाला")
+    assert got["kind"] == "entry" and got["entry"]["type"] == "start"
+    assert got["text"] == "माग 7 चालू झाला. बरोबर?"
+    assert got["speech"] == "माग सात चालू झाला. बरोबर?"
+    done = confirm(client, got["entry_id"], "हो")
+    assert done["text"] == "जतन केले: माग 7 चालू झाला."
+
+    clock.now += timedelta(hours=1)                             # running: no longer counts
+    answer = ask(client, LOOM7_TIME_Q)
+    assert answer["data"]["minutes"] == 70
+    assert answer["text"] == "माग 7 आज 1 तास 10 मिनिटे बंद होता."
+
+
+def test_unconfirmed_start_does_not_end_the_stoppage(timed):
+    client, clock = timed
+    got = parse(client, "सात बंद")
+    confirm(client, got["entry_id"], "हो")
+    parse(client, "सात चालू झाला")          # never confirmed
+    clock.now += timedelta(minutes=20)
+    assert ask(client, LOOM7_TIME_Q)["data"]["minutes"] == 60
+
+
+def test_no_on_a_start_asks_which_loom(client):
+    got = parse(client, "सात चालू झाला")
+    step = confirm(client, got["entry_id"], "नाही")
+    assert step["ask_field"] == "loom" and step["text"] == "कोणता माग?"
+    assert confirm(client, got["entry_id"], "आठ")["text"] == "माग 8 चालू झाला. बरोबर?"
+
+
+def test_start_without_loom_asks_which_loom(client):
+    got = parse(client, "चालू झाला")
+    assert got["ask_field"] == "loom" and got["text"] == "कोणता माग?"
+
+
+# --- a weaver asking his own weekly total --------------------------------
+
+def test_weaver_asks_own_pay_by_voice(client):
+    got = parse(client, "माझे या आठवड्याचे किती पैसे?", weaver="Ganesh")
+    assert got["kind"] == "answer" and got["entry_id"] is None
+    assert got["text"] == "गणेश, या आठवड्यात तुमचे 268 मीटर, 670 रुपये."
+    assert not re.search(r"[0-9]", got["speech"])
+
+    logged = parse(client, "सात नंबरवर आज 42 मीटर", weaver="Ganesh")
+    confirm(client, logged["entry_id"], "हो")
+    again = parse(client, "मेरे इस हफ्ते कितने पैसे बने?", weaver="Ganesh")
+    assert again["data"]["metres"] == 268 + 42
+    assert again["data"]["pay"] == pytest.approx((268 + 42) * RATE)
+
+
+@pytest.mark.parametrize("name,metres", [("Suresh", 244), ("Mahesh", 229)])
+def test_each_weaver_hears_only_their_own_total(client, name, metres):
+    got = parse(client, "किती पैसे?", weaver=name)
+    assert got["data"]["weaver"] == name and got["data"]["metres"] == metres
+
+
+def test_owner_asking_my_pay_is_asked_whose(client):
+    got = ask(client, "किती पैसे?")
+    assert got["data"] == {"error": "need_weaver"}
+    assert not re.search(r"\d", got["text"])
 
 
 # --- alternatives, questions, nonsense ----------------------------------

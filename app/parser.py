@@ -47,6 +47,9 @@ QUESTION = _n("किती कितना कितनी कितने क�
 PAY_PREFIX = _p("पैस पैश रुपय रुपए पगार मजुरी pay money salar wage")
 LOWEST = _n("कमी कम lowest least minimum")
 STOP_PREFIX = _p("बंद रुक थांब stop")
+# Running again. Not "चल": "बिजली चली गई" means the power went.
+START_PREFIX = _p("चालू चालु सुरू सुरु शुरू start running")
+SELF = _n("माझे माझा माझी माझ्या मला मी मैं मैंने मेरा मेरे मेरी मुझे my mine me i")
 HUNDRED = _n("सौ शंभर hundred")
 HUNDREDS_SUFFIX = normalize("शे")  # एकशे, दीडशे: 100+ spoken in Marathi
 
@@ -97,10 +100,10 @@ def _find_reason(tokens: list[str]) -> str | None:
 def _assign(tokens: list[str], nums: list[NumberMatch]):
     """Split numbers into loom / metres by their neighbouring words.
 
-    Returns (loom, metres, unsure): unsure is True if any number could not
-    be placed or a field got two different values.
+    Returns (loom, metres, clash, unplaced): clash is True if a field got two
+    different values; unplaced lists numbers next to neither kind of word.
     """
-    looms, metres, unplaced = [], [], 0
+    looms, metres, unplaced = [], [], []
     for m in nums:
         before = tokens[m.start - 1] if m.start > 0 else None
         after = tokens[m.end + 1] if m.end + 1 < len(tokens) else None
@@ -111,7 +114,7 @@ def _assign(tokens: list[str], nums: list[NumberMatch]):
         elif after in METRE_WEAK:
             metres.append(m.value)
         else:
-            unplaced += 1
+            unplaced.append(m.value)
 
     def single(values):
         distinct = set(values)
@@ -119,7 +122,7 @@ def _assign(tokens: list[str], nums: list[NumberMatch]):
 
     loom, loom_clash = single(looms)
     metre, metre_clash = single(metres)
-    return loom, metre, bool(unplaced) or loom_clash or metre_clash
+    return loom, metre, loom_clash or metre_clash, unplaced
 
 
 def _spoken_hundreds(tokens: list[str], nums: list[NumberMatch]) -> bool:
@@ -150,28 +153,46 @@ def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
     weaver = _find_weaver(tokens, DEFAULT_WEAVERS if weavers is None else weavers)
     is_question = any(t in QUESTION for t in tokens)
     is_stop_word = _has_prefix(tokens, STOP_PREFIX)
-    loom, metres, unsure = _assign(tokens, nums)
+    is_negated = any(t in NO for t in tokens)
+    loom, metres, clash, unplaced = _assign(tokens, nums)
+    has_pay = _has_prefix(tokens, PAY_PREFIX)
+    has_metre_word = _has_prefix(tokens, METRE_PREFIX)
+    about_self = is_question or any(t in SELF for t in tokens)
 
     # 1. Owner / weaver questions.
-    if weaver and _has_prefix(tokens, PAY_PREFIX):
+    if weaver and has_pay:
         return _result(intent="weaver_week_pay", weaver_name=weaver, confidence="high")
-    if weaver and _has_prefix(tokens, METRE_PREFIX) and (is_question or not nums):
+    if weaver and has_metre_word and (is_question or not nums):
         return _result(intent="weaver_week_metres", weaver_name=weaver, confidence="high")
     if any(t in LOWEST for t in tokens) and any(
             _is_loom_word(t) or t.startswith(normalize("माग")) for t in tokens):
         return _result(intent="lowest_loom_today", confidence="high")
     if is_stop_word and is_question:
         return _result(intent="stoppage_time_today", loom=loom, confidence="high")
+    # No name: "माझे किती पैसे?" / "किती पैसे?" is about the speaker. The
+    # API answers a weaver with his own total and asks the owner "whose?".
+    if not weaver and has_pay and about_self:
+        return _result(intent="my_week_pay", confidence="high")
+    if not weaver and has_metre_word and about_self and not nums:
+        return _result(intent="my_week_metres", confidence="high")
 
-    loom_ok = loom is None or 1 <= loom <= loom_count
-    low = unsure or not loom_ok
-
-    # 2. Stoppage: a stop word or a known reason ("ताणा तुटला").
+    # 2. Stoppage or running again. "चालू नाही" (not running) is a stop.
     reason = _find_reason(tokens)
-    if is_stop_word or reason:
-        return _result(type="stop", intent="log_stop", loom=loom, reason=reason or "other",
+    is_start = _has_prefix(tokens, START_PREFIX) and not is_negated
+    is_stop = is_stop_word or bool(reason) or (_has_prefix(tokens, START_PREFIX) and is_negated)
+    if is_start or is_stop:
+        # Here a lone number with no मीटर next to it can only be the loom: "सात बंद".
+        if loom is None and metres is None and not clash and len(unplaced) == 1:
+            loom, unplaced = unplaced[0], []
+        low = clash or bool(unplaced) or not (loom is None or 1 <= loom <= loom_count)
+        kind = "start" if is_start else "stop"
+        return _result(type=kind, intent=f"log_{kind}", loom=loom,
+                       reason=None if is_start else reason or "other",
                        weaver_name=weaver, missing=[] if loom is not None else ["loom"],
                        confidence="low" if low else "high")
+
+    loom_ok = loom is None or 1 <= loom <= loom_count
+    low = clash or bool(unplaced) or not loom_ok
 
     # 3. Production entry.
     if nums:
@@ -185,7 +206,7 @@ def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
                        confidence="low" if low else "high")
 
     # 4. Yes / no. Negation wins: "बरोबर नाही" means "not right".
-    if any(t in NO for t in tokens):
+    if is_negated:
         return _result(intent="no", confidence="high")
     if any(t in YES for t in tokens):
         return _result(intent="yes", confidence="high")

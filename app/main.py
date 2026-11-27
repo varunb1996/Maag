@@ -30,9 +30,9 @@ from app.queries import answer, format_rupees, weaver_week
 
 STATIC = Path(__file__).parent / "static"
 
-LOG_INTENTS = {"log_output", "log_stop"}
-QUESTION_INTENTS = {"weaver_week_pay", "weaver_week_metres", "lowest_loom_today",
-                    "stoppage_time_today"}
+LOG_INTENTS = {"log_output", "log_stop", "log_start"}
+QUESTION_INTENTS = {"weaver_week_pay", "weaver_week_metres", "my_week_pay", "my_week_metres",
+                    "lowest_loom_today", "stoppage_time_today"}
 REASON_TEXT = {
     "warp_break": "ताणा तुटला", "weft_break": "बाणा तुटला", "beam_change": "बीम बदल",
     "power_cut": "लाईट गेली", "mechanical": "मशीन बिघाड", "yarn_shortage": "धागा संपला",
@@ -105,6 +105,8 @@ def prompt_for(entry, settings: dict, doubt: str | None = None) -> tuple[str, st
 
     if is_output:
         return f"माग {loom}, {metres} मीटर. बरोबर?", None
+    if entry["type"] == "start":
+        return f"माग {loom} चालू झाला. बरोबर?", None
     reason = REASON_TEXT.get(entry["reason"])
     return (f"माग {loom} बंद, {reason}. बरोबर?" if reason else f"माग {loom} बंद. बरोबर?"), None
 

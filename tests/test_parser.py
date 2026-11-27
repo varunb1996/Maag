@@ -228,8 +228,92 @@ def test_custom_weaver_names():
           weavers={"विठ्ठल": "Vitthal", "vitthal": "Vitthal"})
 
 
-def test_unknown_name_is_not_a_pay_question():
-    check("किती पैसे?", {"intent": "unknown", "weaver_name": None})
+def test_pay_question_without_a_name_means_my_pay():
+    # A weaver asking "how much money?" means his own; the owner is asked "whose?".
+    check("किती पैसे?", {"intent": "my_week_pay", "weaver_name": None})
+
+
+# --- loom running again ("start") ----------------------------------------
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "सात चालू झाला", loom=7),
+    case("mr", "सात नंबर सुरू झाला", loom=7),
+    case("mr", "लाईट आली, पाच नंबर चालू", loom=5),
+    case("mr+hi", "सात नंबर चालू हो गया", loom=7),
+    case("mr+en", "loom 4 start झाला", loom=4),
+    case("hi", "मशीन नंबर तीन शुरू हो गई", loom=3),
+])
+def test_loom_running_again(transcript, expected):
+    check(transcript, {**expected, "type": "start", "intent": "log_start", "reason": None,
+                       "metres": None, "missing": [], "confidence": "high"})
+
+
+def test_start_without_loom_asks_for_loom():
+    check("चालू झाला", {"type": "start", "loom": None, "missing": ["loom"]})
+
+
+def test_start_loom_out_of_range():
+    check("माग 12 चालू", {"type": "start", "loom": 12, "confidence": "low"})
+
+
+def test_not_running_is_a_stop():
+    check("सात नंबर चालू नाही", {"type": "stop", "loom": 7, "reason": "other"})
+
+
+@pytest.mark.parametrize("transcript,loom", [
+    ("सात बंद", 7),                 # a lone number in a stop/start sentence is the loom
+    ("सात बंद, ताणा तुटला", 7),
+    ("आठ चालू", 8),
+])
+def test_bare_number_is_the_loom_in_stop_and_start(transcript, loom):
+    check(transcript, {"loom": loom, "missing": [], "confidence": "high"})
+
+
+def test_two_bare_numbers_in_a_stop_are_not_guessed():
+    check("सात आठ बंद", {"type": "stop", "loom": None, "missing": ["loom"], "confidence": "low"})
+
+
+def test_power_going_is_not_a_start():
+    # "चली गई" (went away): must not be read as "चालू".
+    check("बिजली चली गई, मशीन नंबर चार बंद", {"type": "stop", "reason": "power_cut"})
+
+
+# --- a weaver asking about himself ---------------------------------------
+
+@pytest.mark.parametrize("transcript", [
+    "माझे या आठवड्याचे किती पैसे?",       # mr
+    "मला किती पगार मिळणार?",              # mr
+    "माझे पैसे सांगा",                    # mr, no question word
+    "मेरे इस हफ्ते कितने पैसे बने?",       # mr+hi / hi
+    "माझी salary किती?",                  # mr+en
+    "मेरा कितना पैसा हुआ?",               # hi
+])
+def test_my_week_pay(transcript):
+    check(transcript, {"intent": "my_week_pay", "weaver_name": None, "type": None,
+                       "confidence": "high"})
+
+
+@pytest.mark.parametrize("transcript", [
+    "माझे या आठवड्यात किती मीटर झाले?",   # mr
+    "मी किती मीटर केले?",                 # mr
+    "my meter किती?",                     # mr+en
+    "मैंने कितने मीटर बनाए?",             # hi
+])
+def test_my_week_metres(transcript):
+    check(transcript, {"intent": "my_week_metres", "weaver_name": None, "type": None,
+                       "metres": None})
+
+
+def test_named_question_still_wins_over_my():
+    check("माझ्या गणेशचे किती पैसे?", {"intent": "weaver_week_pay", "weaver_name": "Ganesh"})
+
+
+def test_lowest_loom_with_metre_word_is_not_my_metres():
+    check("आज सगळ्यात कमी मीटर कोणत्या मागावर?", {"intent": "lowest_loom_today"})
+
+
+def test_my_metres_statement_with_a_number_is_an_entry():
+    check("माझे 42 मीटर सात नंबरवर", {"intent": "log_output", "loom": 7, "metres": 42})
 
 
 # --- gibberish ----------------------------------------------------------

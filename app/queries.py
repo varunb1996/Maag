@@ -21,6 +21,7 @@ WEEK_DAYS = 7
 TEXT_NOT_ALLOWED = "तुम्ही फक्त तुमचा स्वतःचा हिशोब ऐकू शकता."
 TEXT_OWNER_ONLY = "हा प्रश्न फक्त मालकासाठी आहे."
 TEXT_UNKNOWN_WEAVER = "हा विणकर सापडला नाही."
+TEXT_NEED_WEAVER = "कोणाचे? विणकराचे नाव सांगा."
 TEXT_NOT_UNDERSTOOD = "मला प्रश्न समजला नाही. पुन्हा सांगा."
 TEXT_NO_ENTRIES_TODAY = "आज अजून कोणतीही नोंद नाही."
 TEXT_NO_STOPPAGE = "आज कोणताही माग बंद झाला नाही."
@@ -145,6 +146,21 @@ def answer(conn: sqlite3.Connection, parsed: dict, *, role: str,
         week = weaver_week(conn, weaver["id"], now)
         text = f"{weaver['display_name']}: या आठवड्यात {week['metres']} मीटर"
         if intent == "weaver_week_pay":
+            text += f", {format_rupees(week['pay'])} रुपये"
+        return _reply(intent, text + ".", {
+            "weaver": weaver["name"], "metres": week["metres"],
+            "pay": float(week["pay"]), "rate": float(week["rate"])})
+
+    if intent in ("my_week_pay", "my_week_metres"):
+        # "My" total: only a weaver has one, and only their own is ever read.
+        if role == "owner":
+            return _reply(intent, TEXT_NEED_WEAVER, {"error": "need_weaver"})
+        weaver = db.get_weaver_by_id(conn, weaver_id) if weaver_id is not None else None
+        if weaver is None:
+            return _reply(intent, TEXT_NOT_ALLOWED, {"error": "not_allowed"})
+        week = weaver_week(conn, weaver["id"], now)
+        text = f"{weaver['display_name']}, या आठवड्यात तुमचे {week['metres']} मीटर"
+        if intent == "my_week_pay":
             text += f", {format_rupees(week['pay'])} रुपये"
         return _reply(intent, text + ".", {
             "weaver": weaver["name"], "metres": week["metres"],

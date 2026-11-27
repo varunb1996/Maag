@@ -301,6 +301,8 @@ function showCard(args) {
     tiles.append(tile("माग", entry.loom, { asked: askField === "loom" }));
     if (entry.type === "output") {
       tiles.append(tile("मीटर", entry.metres, { asked: askField === "metres" }));
+    } else if (entry.type === "start") {
+      tiles.append(tile("स्थिती", "चालू", { wide: true }));
     } else {
       tiles.append(tile("कारण", REASONS[entry.reason] || REASONS.other, { wide: true }));
     }
