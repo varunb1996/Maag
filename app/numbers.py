@@ -138,10 +138,10 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
-def _token_value(token: str) -> int | None:
+def _token_value(token: str, digit_max: int = 100) -> int | None:
     if token.isascii() and token.isdigit():
         n = int(token)
-        return n if n <= 100 else None
+        return n if n <= digit_max else None
     if token in WORDS:
         return WORDS[token]
     for suffix in _MARATHI_SUFFIXES:
@@ -150,7 +150,7 @@ def _token_value(token: str) -> int | None:
     return None
 
 
-def _match_at(tokens: list[str], i: int) -> NumberMatch | None:
+def _match_at(tokens: list[str], i: int, digit_max: int = 100) -> NumberMatch | None:
     """Longest number starting at tokens[i], or None."""
     tok = tokens[i]
     nxt = tokens[i + 1] if i + 1 < len(tokens) else None
@@ -158,20 +158,22 @@ def _match_at(tokens: list[str], i: int) -> NumberMatch | None:
         return NumberMatch(100, i, i + 1)
     if tok in _EN_TENS and nxt in _EN_UNITS[1:10]:            # "forty two"
         return NumberMatch(_EN_TENS[tok] + _EN_UNITS.index(nxt), i, i + 1)
-    value = _token_value(tok)
+    value = _token_value(tok, digit_max)
     return None if value is None else NumberMatch(value, i, i)
 
 
-def find_numbers(text: str) -> list[NumberMatch]:
+def find_numbers(text: str, digit_max: int = 100) -> list[NumberMatch]:
     """All numbers in a transcript, with the token span each one covers.
 
-    Token indices refer to tokenize(text).
+    Token indices refer to tokenize(text). Words only go up to 100;
+    `digit_max` lets digit input go higher so the parser can see (and
+    challenge) values like "160 मीटर" instead of dropping them.
     """
     tokens = tokenize(text)
     matches: list[NumberMatch] = []
     i = 0
     while i < len(tokens):
-        m = _match_at(tokens, i)
+        m = _match_at(tokens, i, digit_max)
         if m:
             matches.append(m)
             i = m.end + 1

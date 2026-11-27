@@ -1,0 +1,193 @@
+"""Transcript -> entry, yes/no answer, or owner question. Rule-based, local.
+
+    parse("सात नंबरवर आज 42 मीटर")
+    -> {"type": "output", "loom": 7, "metres": 42, "intent": "log_output",
+        "confidence": "high", "missing": [], ...}
+
+Rules (see SPEC.md, "Parser spec"):
+- A number directly followed by a metre word is metres. Otherwise a number
+  next to a loom word (नंबर, माग, loom, मशीन) is the loom.
+- Never guess. A field we cannot place is None and listed in `missing`;
+  a number we cannot place, a loom outside 1..loom_count, or metres
+  outside 1..max_metres makes the result low confidence.
+"""
+
+from __future__ import annotations
+
+from app.numbers import NumberMatch, find_numbers, normalize, tokenize
+
+DEFAULT_WEAVERS = {
+    "गणेश": "Ganesh", "ganesh": "Ganesh",
+    "सुरेश": "Suresh", "suresh": "Suresh",
+    "रमेश": "Ramesh", "ramesh": "Ramesh",
+    "महेश": "Mahesh", "mahesh": "Mahesh",
+}
+
+
+def _n(words: str) -> frozenset[str]:
+    return frozenset(normalize(w) for w in words.split())
+
+
+def _p(words: str) -> tuple[str, ...]:
+    return tuple(normalize(w) for w in words.split())
+
+
+# Loom words: exact forms, plus prefixes that take Marathi endings (नंबरवर).
+# "माग" is exact-only: as a prefix it would catch मागे, मागच्या, मागितले.
+LOOM_EXACT = _n("माग मागावर मागवर मागाचा मागाची मागाचे मागाला मागात मागा मागाने "
+                "loom looms लूम नं")
+LOOM_PREFIX = _p("नंबर number मशीन मशिन machine")
+METRE_PREFIX = _p("मीटर मिटर meter metre")
+METRE_WEAK = _n("मी मि m mtr")   # "मी" is also "I": only used if no loom word is next to it
+
+YES = _n("हो होय हां हांजी yes yeah yep बरोबर ठीक सही ok okay correct")
+NO = _n("नाही नहीं नको नाय चूक गलत no nope wrong")
+QUESTION = _n("किती कितना कितनी कितने किस कोणता कोणती कोणत्या कोण कौन कौनसा "
+              "काय क्या how which what")
+PAY_PREFIX = _p("पैस पैश रुपय रुपए पगार मजुरी pay money salar wage")
+LOWEST = _n("कमी कम lowest least minimum")
+STOP_PREFIX = _p("बंद रुक थांब stop")
+HUNDRED = _n("सौ शंभर hundred")
+HUNDREDS_SUFFIX = normalize("शे")  # एकशे, दीडशे: 100+ spoken in Marathi
+
+# First match wins, in this order.
+REASONS = [
+    ("warp_break", _p("ताण ताना warp")),
+    ("weft_break", _p("बाण बाना weft")),
+    ("beam_change", _p("बीम beam")),
+    ("power_cut", _p("लाईट लाइट light वीज बिजली करंट current power")),
+    ("mechanical", _p("बेल्ट belt मोटर motor गियर gear शटल shuttle दुरुस्त बिघड "
+                      "रिपेअर repair mechanical")),
+    ("yarn_shortage", _p("धागा धागे सूत सुत yarn thread")),
+]
+
+_DIGIT_MAX = 100_000  # let "160 मीटर" through so it can be challenged
+
+
+def _is_loom_word(tok: str | None) -> bool:
+    return tok is not None and (tok in LOOM_EXACT or tok.startswith(LOOM_PREFIX))
+
+
+def _is_metre_word(tok: str | None) -> bool:
+    return tok is not None and tok.startswith(METRE_PREFIX)
+
+
+def _has_prefix(tokens: list[str], prefixes: tuple[str, ...]) -> bool:
+    return any(t.startswith(prefixes) for t in tokens)
+
+
+def _find_weaver(tokens: list[str], weavers: dict[str, str]) -> str | None:
+    # Longest alias first; prefix match so "गणेशचे" finds "गणेश".
+    aliases = sorted(((normalize(a), n) for a, n in weavers.items()),
+                     key=lambda an: len(an[0]), reverse=True)
+    for tok in tokens:
+        for alias, name in aliases:
+            if tok.startswith(alias):
+                return name
+    return None
+
+
+def _find_reason(tokens: list[str]) -> str | None:
+    for reason, prefixes in REASONS:
+        if _has_prefix(tokens, prefixes):
+            return reason
+    return None
+
+
+def _assign(tokens: list[str], nums: list[NumberMatch]):
+    """Split numbers into loom / metres by their neighbouring words.
+
+    Returns (loom, metres, unsure): unsure is True if any number could not
+    be placed or a field got two different values.
+    """
+    looms, metres, unplaced = [], [], 0
+    for m in nums:
+        before = tokens[m.start - 1] if m.start > 0 else None
+        after = tokens[m.end + 1] if m.end + 1 < len(tokens) else None
+        if _is_metre_word(after):
+            metres.append(m.value)
+        elif _is_loom_word(before) or _is_loom_word(after):
+            looms.append(m.value)
+        elif after in METRE_WEAK:
+            metres.append(m.value)
+        else:
+            unplaced += 1
+
+    def single(values):
+        distinct = set(values)
+        return (values[0], False) if len(distinct) == 1 else (None, len(distinct) > 1)
+
+    loom, loom_clash = single(looms)
+    metre, metre_clash = single(metres)
+    return loom, metre, bool(unplaced) or loom_clash or metre_clash
+
+
+def _spoken_hundreds(tokens: list[str], nums: list[NumberMatch]) -> bool:
+    """True if the speaker said a number above 100 in words (we only read 0-100)."""
+    starts = {m.start for m in nums}
+    for i, tok in enumerate(tokens):
+        if tok.endswith(HUNDREDS_SUFFIX) and len(tok) > len(HUNDREDS_SUFFIX):
+            return True
+        if tok in HUNDRED and i + 1 in starts:
+            return True
+    return False
+
+
+def _result(**fields) -> dict:
+    out = {"type": None, "loom": None, "metres": None, "reason": None,
+           "weaver_name": None, "intent": "unknown", "confidence": "low", "missing": []}
+    out.update(fields)
+    return out
+
+
+def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
+          weavers: dict[str, str] | None = None) -> dict:
+    """Parse one transcript. See module docstring for the rules."""
+    tokens = tokenize(transcript or "")
+    if not tokens:
+        return _result()
+    nums = find_numbers(transcript, digit_max=_DIGIT_MAX)
+    weaver = _find_weaver(tokens, DEFAULT_WEAVERS if weavers is None else weavers)
+    is_question = any(t in QUESTION for t in tokens)
+    is_stop_word = _has_prefix(tokens, STOP_PREFIX)
+    loom, metres, unsure = _assign(tokens, nums)
+
+    # 1. Owner / weaver questions.
+    if weaver and _has_prefix(tokens, PAY_PREFIX):
+        return _result(intent="weaver_week_pay", weaver_name=weaver, confidence="high")
+    if weaver and _has_prefix(tokens, METRE_PREFIX) and (is_question or not nums):
+        return _result(intent="weaver_week_metres", weaver_name=weaver, confidence="high")
+    if any(t in LOWEST for t in tokens) and any(
+            _is_loom_word(t) or t.startswith(normalize("माग")) for t in tokens):
+        return _result(intent="lowest_loom_today", confidence="high")
+    if is_stop_word and is_question:
+        return _result(intent="stoppage_time_today", loom=loom, confidence="high")
+
+    loom_ok = loom is None or 1 <= loom <= loom_count
+    low = unsure or not loom_ok
+
+    # 2. Stoppage: a stop word or a known reason ("ताणा तुटला").
+    reason = _find_reason(tokens)
+    if is_stop_word or reason:
+        return _result(type="stop", intent="log_stop", loom=loom, reason=reason or "other",
+                       weaver_name=weaver, missing=[] if loom is not None else ["loom"],
+                       confidence="low" if low else "high")
+
+    # 3. Production entry.
+    if nums:
+        metres_ok = metres is None or 1 <= metres <= max_metres
+        missing = [f for f, v in (("loom", loom), ("metres", metres)) if v is None]
+        low = low or not metres_ok or _spoken_hundreds(tokens, nums)
+        if loom is None and metres is None:
+            low = True
+        return _result(type="output", intent="log_output", loom=loom, metres=metres,
+                       weaver_name=weaver, missing=missing,
+                       confidence="low" if low else "high")
+
+    # 4. Yes / no. Negation wins: "बरोबर नाही" means "not right".
+    if any(t in NO for t in tokens):
+        return _result(intent="no", confidence="high")
+    if any(t in YES for t in tokens):
+        return _result(intent="yes", confidence="high")
+
+    return _result()

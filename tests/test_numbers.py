@@ -203,6 +203,12 @@ def test_find_numbers_values(text, expected):
     assert values(text) == expected
 
 
+def test_find_numbers_digit_max_allows_larger_digit_input():
+    assert values("160 मीटर") == []
+    assert [m.value for m in find_numbers("160 मीटर", digit_max=10_000)] == [160]
+    assert [m.value for m in find_numbers("१६० मीटर", digit_max=10_000)] == [160]
+
+
 def test_find_numbers_reports_token_positions():
     # Parser needs to know which word each number sits next to.
     matches = find_numbers("सात नंबरवर आज forty two मीटर")

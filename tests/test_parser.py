@@ -1,0 +1,244 @@
+"""Tests for app/parser.py: transcript -> entry / answer / question.
+
+Each case is tagged with the language group it represents, matching the
+groups used in the eval: mr (Marathi), mr+hi, mr+en, hi.
+
+The shed in these tests has 8 looms and a 150 m per-entry limit (the seed
+defaults), and weavers Ganesh, Suresh, Ramesh and Mahesh.
+"""
+
+import pytest
+
+from app.parser import parse
+
+KEYS = {"type", "loom", "metres", "reason", "weaver_name", "intent", "confidence", "missing"}
+
+
+def case(group, transcript, **expected):
+    return pytest.param(transcript, expected, id=f"{group}: {transcript}")
+
+
+def check(transcript, expected, **kwargs):
+    result = parse(transcript, **kwargs)
+    assert set(result) == KEYS
+    got = {k: result[k] for k in expected}
+    assert got == expected, f"parse({transcript!r}) = {result}"
+    return result
+
+
+# --- output entries: loom and metres -------------------------------------
+
+OUTPUT_BOTH = [
+    case("mr", "सात नंबरवर आज 42 मीटर", loom=7, metres=42),
+    case("mr", "सात नंबरवर आज बेचाळीस मीटर", loom=7, metres=42),
+    case("mr", "माग तीन, पस्तीस मीटर", loom=3, metres=35),
+    case("mr", "पाच नंबर अठ्ठेचाळीस मीटर झाले", loom=5, metres=48),
+    case("mr", "माग ७ वर ४० मीटर", loom=7, metres=40),
+    case("mr+hi", "सात नंबर पर बयालीस मीटर", loom=7, metres=42),
+    case("mr+hi", "आठ नंबरला पचास मीटर हुआ", loom=8, metres=50),
+    case("mr+en", "loom सात, forty two meter", loom=7, metres=42),
+    case("mr+en", "सात नंबर मशीन 42 meter", loom=7, metres=42),
+    case("mr+en", "machine number 2 वर 38 मीटर", loom=2, metres=38),
+    case("hi", "मशीन नंबर तीन पर पैंतालीस मीटर", loom=3, metres=45),
+    case("hi", "लूम नंबर छह पर चालीस मीटर", loom=6, metres=40),
+    case("hi", "चार नंबर मशीन पर बावन मीटर बना", loom=4, metres=52),
+]
+
+
+@pytest.mark.parametrize("transcript,expected", OUTPUT_BOTH)
+def test_output_with_loom_and_metres(transcript, expected):
+    check(transcript, {
+        **expected, "type": "output", "intent": "log_output",
+        "confidence": "high", "missing": [], "reason": None,
+    })
+
+
+# --- output entries with a field missing: never guess --------------------
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "42 मीटर", metres=42),
+    case("mr", "आज बेचाळीस मीटर झाले", metres=42),
+    case("mr+en", "forty meter", metres=40),
+    case("hi", "आज पचपन मीटर", metres=55),
+])
+def test_metres_only_asks_for_loom(transcript, expected):
+    check(transcript, {**expected, "loom": None, "type": "output",
+                       "intent": "log_output", "missing": ["loom"]})
+
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "माग पाच", loom=5),
+    case("mr+en", "loom 3", loom=3),
+    case("hi", "मशीन नंबर दो", loom=2),
+])
+def test_loom_only_asks_for_metres(transcript, expected):
+    check(transcript, {**expected, "metres": None, "type": "output",
+                       "intent": "log_output", "missing": ["metres"]})
+
+
+@pytest.mark.parametrize("transcript", [
+    "सात बेचाळीस",       # two bare numbers: which is which?
+    "7 42",
+])
+def test_unmarked_numbers_are_not_assigned(transcript):
+    check(transcript, {"loom": None, "metres": None, "intent": "log_output",
+                       "missing": ["loom", "metres"], "confidence": "low"})
+
+
+# --- range checks -> low confidence -------------------------------------
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "माग 17", loom=17, metres=None, missing=["metres"]),
+    case("mr", "सतरा नंबरवर 40 मीटर", loom=17, metres=40, missing=[]),
+    case("mr", "माग 0 वर 40 मीटर", loom=0, metres=40, missing=[]),
+    case("hi", "मशीन नंबर बारह पर तीस मीटर", loom=12, metres=30, missing=[]),
+])
+def test_loom_out_of_range_is_low_confidence(transcript, expected):
+    check(transcript, {**expected, "confidence": "low", "intent": "log_output"})
+
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "सात नंबरवर 160 मीटर", loom=7, metres=160),
+    case("mr+en", "loom 3 200 meter", loom=3, metres=200),
+    case("mr", "सात नंबरवर 0 मीटर", loom=7, metres=0),
+])
+def test_metres_out_of_range_is_low_confidence(transcript, expected):
+    check(transcript, {**expected, "confidence": "low", "missing": []})
+
+
+def test_metres_at_limit_is_fine():
+    check("सात नंबर 150 मीटर", {"metres": 150, "confidence": "high"})
+
+
+def test_limits_come_from_settings():
+    check("माग 10 वर 40 मीटर", {"loom": 10, "confidence": "high"}, loom_count=12)
+    check("सात नंबरवर 120 मीटर", {"confidence": "low"}, max_metres=100)
+
+
+@pytest.mark.parametrize("transcript", [
+    "सात नंबरवर एकशे साठ मीटर",   # 160 spoken: numbers.py stops at 100
+    "मशीन नंबर सात पर एक सौ बीस मीटर",
+])
+def test_spoken_hundreds_are_never_silently_truncated(transcript):
+    check(transcript, {"confidence": "low"})
+
+
+# --- stoppages ----------------------------------------------------------
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "सात नंबर बंद, ताणा तुटला", loom=7, reason="warp_break"),
+    case("mr", "चार नंबरचा ताणा तुटला", loom=4, reason="warp_break"),
+    case("mr+en", "loom 1 बंद, warp तुटला", loom=1, reason="warp_break"),
+    case("mr+hi", "तीन नंबर बंद, बाना टूटा", loom=3, reason="weft_break"),
+    case("mr", "पाच नंबरचे बीम बदलायचे आहे, माग बंद", loom=5, reason="beam_change"),
+    case("hi", "बिजली चली गई, मशीन नंबर चार बंद", loom=4, reason="power_cut"),
+    case("mr+en", "loom 2 बंद, power cut", loom=2, reason="power_cut"),
+    case("mr", "सहा नंबर बंद, वीज गेली", loom=6, reason="power_cut"),
+    case("mr+en", "सहा नंबर बंद, belt तुटला", loom=6, reason="mechanical"),
+    case("mr", "आठ नंबर बंद, धागा संपला", loom=8, reason="yarn_shortage"),
+    case("mr", "दोन नंबर बंद", loom=2, reason="other"),
+    case("hi", "मशीन नंबर पाँच बंद है", loom=5, reason="other"),
+])
+def test_stoppage_reasons(transcript, expected):
+    check(transcript, {**expected, "type": "stop", "intent": "log_stop",
+                       "metres": None, "missing": [], "confidence": "high"})
+
+
+def test_stoppage_without_loom_asks_for_loom():
+    check("लाईट गेली, सगळे माग बंद", {
+        "type": "stop", "reason": "power_cut", "loom": None, "missing": ["loom"]})
+
+
+def test_stoppage_loom_out_of_range():
+    check("माग 12 बंद", {"type": "stop", "loom": 12, "confidence": "low"})
+
+
+# --- yes / no -----------------------------------------------------------
+
+@pytest.mark.parametrize("transcript", [
+    "हो", "होय", "हो बरोबर", "बरोबर",      # mr
+    "हां", "हाँ",                          # hi
+    "yes", "Yes.",                        # en
+])
+def test_yes(transcript):
+    check(transcript, {"intent": "yes", "type": None, "loom": None,
+                       "metres": None, "missing": []})
+
+
+@pytest.mark.parametrize("transcript", [
+    "नाही", "चूक", "नाही, चूक आहे",
+    "बरोबर नाही",                          # "not right": negation wins
+    "नहीं",                                # hi
+    "no", "No!",                           # en
+])
+def test_no(transcript):
+    check(transcript, {"intent": "no", "type": None, "missing": []})
+
+
+def test_no_with_a_correction_is_parsed_as_an_entry():
+    # "No, 40 metres": the number is the useful part.
+    check("नाही, 40 मीटर", {"intent": "log_output", "metres": 40})
+
+
+# --- owner questions ----------------------------------------------------
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "गणेशचे या आठवड्याचे किती पैसे?", weaver_name="Ganesh"),
+    case("mr+hi", "सुरेश का पगार कितना हुआ?", weaver_name="Suresh"),
+    case("mr+en", "रमेशची salary किती?", weaver_name="Ramesh"),
+    case("mr+en", "Ganesh pay किती?", weaver_name="Ganesh"),
+    case("hi", "महेश के कितने रुपये बने?", weaver_name="Mahesh"),
+])
+def test_weaver_week_pay(transcript, expected):
+    check(transcript, {**expected, "intent": "weaver_week_pay", "type": None,
+                       "confidence": "high"})
+
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr", "गणेशचे या आठवड्यात किती मीटर?", weaver_name="Ganesh"),
+    case("mr+en", "Ramesh किती meter झाले?", weaver_name="Ramesh"),
+    case("hi", "सुरेश ने इस हफ्ते कितने मीटर बनाए?", weaver_name="Suresh"),
+])
+def test_weaver_week_metres(transcript, expected):
+    check(transcript, {**expected, "intent": "weaver_week_metres", "type": None,
+                       "metres": None})
+
+
+@pytest.mark.parametrize("transcript", [
+    "आज सगळ्यात कमी कोणत्या मागावर?",    # mr
+    "आज कमी काम कोणत्या मागावर झाले?",   # mr
+    "आज सबसे कम किस मशीन पर?",           # hi
+    "lowest loom आज कोणता?",              # mr+en
+])
+def test_lowest_loom_today(transcript):
+    check(transcript, {"intent": "lowest_loom_today", "type": None})
+
+
+@pytest.mark.parametrize("transcript,loom", [
+    ("आज किती वेळ बंद होते?", None),              # mr
+    ("सात नंबर आज किती वेळ बंद होता?", 7),        # mr, one loom
+    ("आज मशीनें कितनी देर बंद रहीं?", None),      # hi
+])
+def test_stoppage_time_today(transcript, loom):
+    check(transcript, {"intent": "stoppage_time_today", "type": None, "loom": loom})
+
+
+def test_custom_weaver_names():
+    check("विठ्ठलचे किती पैसे?", {"intent": "weaver_week_pay", "weaver_name": "Vitthal"},
+          weavers={"विठ्ठल": "Vitthal", "vitthal": "Vitthal"})
+
+
+def test_unknown_name_is_not_a_pay_question():
+    check("किती पैसे?", {"intent": "unknown", "weaver_name": None})
+
+
+# --- gibberish ----------------------------------------------------------
+
+@pytest.mark.parametrize("transcript", [
+    "", "   ", "asdf qwerty", "ब्ला ब्ला ब्ला", "आज पाऊस पडतोय", "चहा आणा",
+    "मी जेवायला जातो",   # "मी" means "I" here, not metres
+])
+def test_gibberish_is_unknown(transcript):
+    check(transcript, {"intent": "unknown", "type": None, "loom": None, "metres": None,
+                       "reason": None, "weaver_name": None, "confidence": "low",
+                       "missing": []})
