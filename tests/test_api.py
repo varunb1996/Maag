@@ -76,6 +76,16 @@ def test_seeded_ganesh_pay_matches_spec(client):
     assert ask(client, GANESH_PAY_Q)["text"] == "गणेश: या आठवड्यात 268 मीटर, 670 रुपये."
 
 
+def test_speech_uses_marathi_number_words(client):
+    # Screen text keeps digits; the spoken version never contains a digit.
+    got = parse(client, "सात नंबरवर आज 42 मीटर")
+    assert got["speech"] == "माग सात, बेचाळीस मीटर. बरोबर?"
+    done = confirm(client, got["entry_id"], "हो")
+    assert done["speech"] == "जतन केले: माग सात, बेचाळीस मीटर."
+    assert not re.search(r"[0-9०-९]", ask(client, GANESH_PAY_Q)["speech"])
+    assert parse(client, "आज पाऊस पडतोय")["speech"] == "समजले नाही. पुन्हा सांगा."
+
+
 # --- asking only for what is missing ------------------------------------
 
 def test_metres_only_asks_which_loom(client):

@@ -8,7 +8,7 @@ must map to None (the parser never guesses).
 
 import pytest
 
-from app.numbers import find_numbers, to_int
+from app.numbers import find_numbers, spoken_marathi, to_int, to_marathi_words
 
 # Canonical spellings, index i -> value i+1. Kept independent of the
 # implementation's tables on purpose: if a word is wrong in either place,
@@ -201,6 +201,48 @@ def values(text):
 )
 def test_find_numbers_values(text, expected):
     assert values(text) == expected
+
+
+# --- int -> Marathi words, for read-back and answers ----------------------
+
+@pytest.mark.parametrize("value,word", list(enumerate(MARATHI_1_100, start=1)))
+def test_marathi_words_round_trip_1_to_100(value, word):
+    assert to_marathi_words(value) == word
+
+
+@pytest.mark.parametrize("value,words", [
+    (0, "शून्य"),
+    (101, "एकशे एक"),
+    (150, "एकशे पन्नास"),
+    (200, "दोनशे"),
+    (268, "दोनशे अडुसष्ठ"),
+    (670, "सहाशे सत्तर"),
+    (977, "नऊशे सत्याहत्तर"),
+    (1000, "एक हजार"),
+    (1129, "एक हजार एकशे एकोणतीस"),
+    (2822, "दोन हजार आठशे बावीस"),
+    (45000, "पंचेचाळीस हजार"),
+    (100000, "एक लाख"),
+    (250075, "दोन लाख पन्नास हजार पंच्याहत्तर"),
+])
+def test_marathi_words_above_100(value, words):
+    assert to_marathi_words(value) == words
+
+
+@pytest.mark.parametrize("text,spoken", [
+    ("माग 7, 42 मीटर. बरोबर?", "माग सात, बेचाळीस मीटर. बरोबर?"),
+    ("गणेश: या आठवड्यात 268 मीटर, 670 रुपये.",
+     "गणेश: या आठवड्यात दोनशे अडुसष्ठ मीटर, सहाशे सत्तर रुपये."),
+    ("रमेश: या आठवड्यात 265 मीटर, 662.50 रुपये.",
+     "रमेश: या आठवड्यात दोनशे पासष्ठ मीटर, सहाशे बासष्ठ रुपये पन्नास पैसे."),
+    ("775.00 रुपये", "सातशे पंच्याहत्तर रुपये"),
+    ("आज माग एकूण 1 तास 5 मिनिटे बंद होते.", "आज माग एकूण एक तास पाच मिनिटे बंद होते."),
+    ("माग 17? शेडमध्ये फक्त 8 माग आहेत.", "माग सतरा? शेडमध्ये फक्त आठ माग आहेत."),
+    ("माग ७", "माग सात"),
+    ("समजले नाही. पुन्हा सांगा.", "समजले नाही. पुन्हा सांगा."),
+])
+def test_spoken_marathi_replaces_digits_with_words(text, spoken):
+    assert spoken_marathi(text) == spoken
 
 
 def test_find_numbers_digit_max_allows_larger_digit_input():

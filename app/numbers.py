@@ -182,6 +182,55 @@ def find_numbers(text: str, digit_max: int = 100) -> list[NumberMatch]:
     return matches
 
 
+# --- int -> Marathi words (for speech) ----------------------------------
+
+_MARATHI_HUNDREDS = "एकशे दोनशे तीनशे चारशे पाचशे सहाशे सातशे आठशे नऊशे".split()
+
+
+def to_marathi_words(n: int) -> str:
+    """Spell a whole number in Marathi, Indian grouping (हजार, लाख, कोटी).
+
+    268 -> "दोनशे अडुसष्ठ", 1129 -> "एक हजार एकशे एकोणतीस".
+    """
+    if n < 0:
+        raise ValueError("negative numbers are not spoken")
+    if n == 0:
+        return "शून्य"
+    if n <= 100:
+        return _MARATHI[n - 1]
+    parts = []
+    for size, name in ((10**7, "कोटी"), (10**5, "लाख"), (1000, "हजार")):
+        if n >= size:
+            parts.append(f"{to_marathi_words(n // size)} {name}")
+            n %= size
+    if n >= 100:
+        parts.append(_MARATHI_HUNDREDS[n // 100 - 1])
+        n %= 100
+    if n:
+        parts.append(_MARATHI[n - 1])
+    return " ".join(parts)
+
+
+_RUPEES_WITH_PAISE = re.compile(r"(\d+)\.(\d{2}) रुपये")
+_WHOLE_NUMBER = re.compile(r"\d+")
+
+
+def spoken_marathi(text: str) -> str:
+    """Screen text -> text for speech: every number becomes Marathi words.
+
+    Voices read digits in their own language ("42" -> "forty-two" or
+    बयालीस); spelled-out Devanagari is read as Marathi by a Marathi or Hindi
+    voice. "662.50 रुपये" becomes "... रुपये पन्नास पैसे".
+    """
+    def rupees(m: re.Match) -> str:
+        words = f"{to_marathi_words(int(m.group(1)))} रुपये"
+        paise = int(m.group(2))
+        return f"{words} {to_marathi_words(paise)} पैसे" if paise else words
+
+    text = _RUPEES_WITH_PAISE.sub(rupees, text)
+    return _WHOLE_NUMBER.sub(lambda m: to_marathi_words(int(m.group())), text)
+
+
 def to_int(text: str) -> int | None:
     """The number `text` says, if the whole of `text` is one number in 0..100."""
     tokens = tokenize(text)

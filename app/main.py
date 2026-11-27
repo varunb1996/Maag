@@ -12,6 +12,7 @@ Questions:
 
 from __future__ import annotations
 
+import functools
 import os
 import threading
 from pathlib import Path
@@ -23,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import db
-from app.numbers import find_numbers
+from app.numbers import find_numbers, spoken_marathi
 from app.parser import parse
 from app.queries import answer, format_rupees, weaver_week
 
@@ -108,6 +109,18 @@ def prompt_for(entry, settings: dict, doubt: str | None = None) -> tuple[str, st
     return (f"माग {loom} बंद, {reason}. बरोबर?" if reason else f"माग {loom} बंद. बरोबर?"), None
 
 
+def spoken(endpoint: Callable) -> Callable:
+    """Add `speech` to an endpoint's reply: its `text` with numbers as Marathi
+    words, so the voice says बेचाळीस and not "forty-two". `text` keeps digits
+    for the screen."""
+    @functools.wraps(endpoint)
+    def wrapper(*args, **kwargs):
+        reply = endpoint(*args, **kwargs)
+        reply["speech"] = spoken_marathi(reply["text"])
+        return reply
+    return wrapper
+
+
 def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> FastAPI:
     db_path = db_path or os.environ.get("MAAG_DB", "data/maag.db")
     if db_path != ":memory:":
@@ -155,6 +168,7 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
                     for w in db.list_weavers(conn)]
 
     @app.post("/api/parse")
+    @spoken
     def parse_entry(req: ParseRequest):
         with lock:
             check_weaver(req.role, req.weaver_id)
@@ -176,6 +190,7 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             return {**base, "kind": "entry", **entry_reply(entry_id)}
 
     @app.post("/api/confirm")
+    @spoken
     def confirm(req: ConfirmRequest):
         with lock:
             entry = db.get_entry(conn, req.entry_id)
@@ -224,6 +239,7 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             return entry_reply(req.entry_id, understood=False)
 
     @app.post("/api/ask")
+    @spoken
     def ask(req: AskRequest):
         with lock:
             check_weaver(req.role, req.weaver_id)

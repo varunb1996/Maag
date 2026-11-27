@@ -69,26 +69,38 @@ function el(tag, props = {}, ...children) {
 // --- text to speech ----------------------------------------------------
 
 let voices = [];
-function loadVoices() { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }
+function loadVoices() {
+  voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  // Voices known and none can read Devanagari: say so instead of mangling it.
+  $("no-indic-voice").hidden = !(voices.length && !pickVoice());
+}
 if (window.speechSynthesis) {
-  loadVoices();
   speechSynthesis.addEventListener("voiceschanged", loadVoices);
 }
 
 function pickVoice() {
   const find = (prefix) => voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(prefix));
-  return find("mr") || find("hi") || null;  // Marathi, else Hindi, else browser default
+  return find("mr") || find("hi") || null;  // Marathi, else Hindi
 }
 
+// `text` comes from the server's `speech` field: numbers already spelled out
+// in Marathi words, so any Marathi or Hindi voice says बेचाळीस, not "forty-two".
 function speak(text) {
   state.lastSpoken = text;
   if (!window.speechSynthesis || !text) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
   const voice = pickVoice();
-  if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "mr-IN"; }
-  u.rate = 0.95;
-  speechSynthesis.speak(u);
+  if (!voice && voices.length) return;  // only non-Indian voices here: the screen has the text
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    // Before the voice list has loaded, ask for Hindi by language so Chrome
+    // does not fall back to its English default.
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "hi-IN"; }
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  } catch (err) {
+    console.warn("speech failed; the text is on screen", err);  // never block the flow
+  }
 }
 
 // --- speech recognition: hold to talk ----------------------------------
@@ -198,11 +210,13 @@ async function confirmWith(alts) {
 function onParse(res) {
   if (res.kind === "entry") return onEntry(res);
   if (res.kind === "answer") return onAnswer(res);
-  fail(res.text);
+  fail(res.text, res.speech);
 }
 
 function onConfirm(res) {
-  if (!res.understood) return fail(`${TEXT.notUnderstood} ${res.text}`);
+  if (!res.understood) {
+    return fail(`${TEXT.notUnderstood} ${res.text}`, `${TEXT.notUnderstood} ${res.speech}`);
+  }
   if (res.done) {
     state.entry = null;
     state.fails = 0;
@@ -210,7 +224,7 @@ function onConfirm(res) {
     resetPad();
     const saved = res.entry.status === "confirmed";
     showCard({ kind: saved ? "done" : "cancel", text: res.text, entry: saved ? res.entry : null });
-    speak(res.text);
+    speak(res.speech);
     render();
     return;
   }
@@ -222,18 +236,18 @@ function onEntry(res) {
   state.fails = 0;
   resetPad();
   showCard({ kind: res.ask_field ? "ask" : "confirm", text: res.text, entry: res.entry, askField: res.ask_field });
-  speak(res.text);
+  speak(res.speech);
   render();
 }
 
 function onAnswer(res) {
   state.fails = 0;
   showCard({ kind: res.data && res.data.error ? "error" : "answer", text: res.text });
-  speak(res.text);
+  speak(res.speech);
   render();
 }
 
-function fail(text) {
+function fail(text, speech = text) {
   state.fails += 1;
   if (state.fails >= 2) state.padOn = true;
   // Keep showing the entry being confirmed; just say we did not get it.
@@ -244,7 +258,7 @@ function fail(text) {
     askField: entry ? entry.ask_field : null,
     yesno: entry && !entry.ask_field,
   });
-  speak(text);
+  speak(speech);
   render();
 }
 
@@ -447,4 +461,5 @@ function wire() {
 }
 
 wire();
+loadVoices();
 showPicker();
