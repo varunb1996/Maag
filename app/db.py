@@ -189,3 +189,14 @@ def get_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
 def set_entry_status(conn: sqlite3.Connection, entry_id: int, status: str) -> None:
     conn.execute("UPDATE entries SET status = ? WHERE id = ?", (status, entry_id))
     conn.commit()
+
+
+_EDITABLE = {"loom", "metres", "reason", "weaver_id", "status", "confidence"}
+
+
+def update_entry(conn: sqlite3.Connection, entry_id: int, **fields) -> None:
+    if not fields or not set(fields) <= _EDITABLE:
+        raise ValueError(f"editable fields are {sorted(_EDITABLE)}")
+    assignments = ", ".join(f"{k} = :{k}" for k in fields)  # keys checked above
+    conn.execute(f"UPDATE entries SET {assignments} WHERE id = :id", {**fields, "id": entry_id})
+    conn.commit()
