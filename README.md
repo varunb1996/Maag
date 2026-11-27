@@ -1,95 +1,109 @@
-# Maag (माग): voice bookkeeping for small powerloom sheds
+# Maag (माग)
 
-In Solapur's powerloom sheds, weavers are paid per metre, and owners keep few
-written accounts. Maag lets a shed keep its books **by speaking**, in Marathi
-or Hindi mixed with the English loom words people actually use.
+**Keeping a powerloom shed's books by voice, in Marathi and Hindi.**
 
-- A weaver says **"सात नंबरवर आज 42 मीटर"** (loom 7, 42 metres today).
-- Maag reads it back aloud and on screen: **"माग 7, 42 मीटर. बरोबर?"**
-- The weaver says **हो** (or taps green) and it is saved. If they say **नाही**,
-  Maag asks only for the part that was wrong ("किती मीटर?").
-- The owner asks **"गणेशचे या आठवड्याचे किती पैसे?"** and hears
-  **"गणेश: या आठवड्यात 268 मीटर, 670 रुपये."**, computed from confirmed entries.
+In the powerloom sheds of Solapur, weavers are paid by the metre. At the end of
+the week someone has to work out how many metres each weaver made and how much
+he is owed, and most small shed owners don't keep proper written records. Notes
+get lost, numbers get argued over, and the weaver usually has no way to check.
 
-It also logs stoppages ("सात नंबर बंद, ताणा तुटला"), loom restarts
-("सात चालू झाला"), and lets a weaver hear his own weekly total. A weaver
-never hears another weaver's totals.
+Maag is a small web app that lets the shed keep those records just by talking.
+A weaver says what he made, Maag reads it back to him, and he says yes or no. The
+owner can then ask questions out loud and get the answer spoken back, worked out
+from what was actually confirmed.
 
-Built for the Scaler × Wispr "India Runs on Voice" hackathon (Round 2,
-Livelihoods and small business).
+I built it for the Scaler × Wispr "India Runs on Voice" hackathon (Round 2,
+livelihoods and small business).
 
-## Run it (one command)
+## What it looks like in use
 
-You need Docker. No API keys, no accounts, no paid services.
+A weaver taps his name, taps the big yellow mic and says:
+
+> सात नंबरवर आज 42 मीटर *(loom 7, 42 metres today)*
+
+Maag shows it on a big card and says it back: **"माग 7, 42 मीटर. बरोबर?"** He says
+**हो** (or taps the green button) and it's saved. If he says **नाही**, Maag doesn't
+make him repeat everything. It just asks for the bit that was wrong, like
+"किती मीटर?".
+
+Later the owner asks:
+
+> गणेशचे या आठवड्याचे किती पैसे? *(how much do I owe Ganesh this week?)*
+
+and hears **"गणेश: या आठवड्यात 268 मीटर, 670 रुपये."**
+
+A few other things it handles:
+
+- **Stoppages:** "सात नंबर बंद, ताणा तुटला" (loom 7 stopped, warp broke), then
+  "सात चालू झाला" when it's running again. The owner can ask how long looms were
+  down today.
+- **A weaver checking his own week:** "माझे या आठवड्याचे किती पैसे?" A weaver only
+  ever hears his own numbers, never anyone else's.
+- **Hindi:** switch बोली to हिंदी and both the screen and the replies are in Hindi.
+- **Real-world speech:** people mix in English loom words, and Chrome often writes
+  those in Devanagari (स्टॉप, पेमेंट, फोर्टी टू). Maag understands those too.
+
+It also tries hard not to guess. "42 मीटर" on its own gets "कोणता माग?" (which
+loom?), and "माग 17" in an 8-loom shed gets questioned instead of saved.
+
+## Running it
+
+You only need Docker. There are no API keys, no sign-ups and no paid services
+anywhere in this project.
 
 ```bash
-git clone <this repo>
+git clone https://github.com/varunb1996/Maag.git
 cd Maag
 docker compose up
 ```
 
-Open **http://localhost:8000** in **Chrome** (or Microsoft Edge) and **allow the
-microphone** when asked.
+Then open **http://localhost:8000** in **Chrome or Edge** and allow the microphone
+when it asks.
 
-The first start creates the database in a Docker volume and fills it with
-**sample data**: one shed, 8 looms, 4 weavers (Ganesh, Suresh, Ramesh, Mahesh),
-3 days of entries, and a piece rate of ₹2.50/metre. Data survives restarts. To
-start again from the sample data, run `docker compose down -v`.
+The first time it starts, it creates a small database with **sample data**: one
+shed with 8 looms, four weavers (Ganesh, Suresh, Ramesh and Mahesh), three days
+of entries, and a rate of ₹2.50 per metre. Your entries are kept between restarts.
+If you want the sample data back, run `docker compose down -v`.
 
-### Voice, briefly
+### A few notes on voice
 
-- **Speech to text:** the browser's own speech recognition (Chrome or Edge, internet
-  needed). Firefox has none, so it shows a text box instead.
-- **Text to speech:** the browser's own voices. Maag only uses Marathi or Hindi
-  voices, and speaks each reply in the voice's language, with numbers spelled
-  out (बेचाळीस / बयालीस). **Edge has real Marathi voices** (Aarohi, Manohar).
-  Chrome on a laptop usually has "Google हिन्दी". Chrome on Android uses Google's
-  Marathi voice. Pick one under **आवाज**.
-- **No microphone?** Tap "⌨ Type instead", or open http://localhost:8000/?text.
-  Every flow works by typing too.
-- After two failed tries, a large number pad appears.
+- Speech recognition comes from the browser, so it needs Chrome or Edge and an
+  internet connection. Firefox doesn't support it, so there you get a text box
+  instead.
+- The spoken replies use the voices your browser already has. **Edge has proper
+  Marathi voices** (आरोही and मनोहर), so it sounds best there. Chrome on a laptop
+  usually has a Hindi voice, and most Android phones have a Marathi one. You can
+  choose the voice under **आवाज**.
+- No microphone? Tap "⌨ Type instead", or open http://localhost:8000/?text.
+  Everything works by typing as well.
+- If it mishears you twice, a big number pad comes up so you can just tap the
+  number in.
 
-## Try it
+## Tests and the eval
 
-Tap a weaver's name, then tap the yellow mic button and speak. It sends
-when you pause.
-
-| Say | Maag |
-|---|---|
-| सात नंबरवर आज 42 मीटर | माग 7, 42 मीटर. बरोबर? (then **हो**) |
-| बेचाळीस मीटर | …कोणता माग? (asks for the loom) |
-| माग 17 | challenged: the shed has only 8 looms |
-| सात नंबर बंद, ताणा तुटला | logs a stoppage (warp break) |
-| सात चालू झाला | loom running again; ends the stoppage |
-| माझे या आठवड्याचे किती पैसे? | that weaver's own week |
-| मशीन नंबर तीन पर पैंतालीस मीटर | Hindi works too (switch बोली to हिंदी for Hindi replies) |
-
-Tap **←**, then **मालक** (owner) to ask "गणेशचे या आठवड्याचे किती पैसे?",
-"आज सगळ्यात कमी कोणत्या मागावर?" or "आज किती वेळ बंद होते?", and to see the
-weekly table of metres and wages.
-
-## Tests and eval
-
-Without Docker (Python 3.11+):
+To run things without Docker you need Python 3.11 or newer:
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                  # numbers, parser, queries, API
-python eval/run_eval.py              # accuracy per language group
-python eval/run_eval.py --misses     # ...and every case it got wrong
-uvicorn --factory app.main:create_app --port 8000   # run without Docker
+python -m pytest -q                 # all the tests
+python eval/run_eval.py             # accuracy for each language group
+python eval/run_eval.py --misses    # also shows what it got wrong
+uvicorn --factory app.main:create_app --port 8000
 ```
 
-Inside Docker: `docker compose run --rm maag python -m pytest -q` and
-`docker compose run --rm maag python eval/run_eval.py`.
+With Docker: `docker compose run --rm maag python -m pytest -q`.
 
-### Is anyone heard worse? (eval, 40 cases)
+### Is anyone understood worse than others?
 
-`eval/cases.jsonl` holds 40 transcripts, written the way Chrome's recogniser returns
-them, with 10 in each language group. The script reports intent, loom and metres
-accuracy per group, and the gap between the best and worst group:
+This was the question I cared about most. A voice tool that works well for one
+group of speakers and badly for another isn't fair to the people it's meant for.
+So `eval/cases.jsonl` has 40 sentences, written the way Chrome actually returns
+them, with ten each in Marathi, Marathi mixed with Hindi, Marathi mixed with
+English, and Hindi. `eval/run_eval.py` checks whether Maag got the loom, the
+metres and the meaning right for each group.
 
-The first run showed that **Marathi+English speakers were heard worst**:
+The first run showed a real gap. Marathi+English speakers were only understood
+85% of the time, while every other group was at 100%:
 
 ```
 Language group     cases   intent     loom   metres   overall
@@ -100,11 +114,10 @@ Hindi                 10   100.0%   100.0%   100.0%    100.0%
 Gap (best-worst)           20.0 pts   16.7 pts    0.0 pts   15.0 pts
 ```
 
-The cause: Chrome's Marathi recogniser writes English words in Devanagari
-(फोर, स्टार्ट, पेमेंट), and the parser didn't know those spellings. We taught it
-English numbers and loom words as they are written in Devanagari (वन…नाइन्टी,
-"फोर्टी टू", स्टॉप, स्टार्ट, पेमेंट, सॅलरी, येस/नो), with new tests that use
-different sentences from the eval. We left the eval cases unchanged:
+The reason was that when someone says "four" or "start" or "payment", Chrome
+writes it as फोर, स्टार्ट, पेमेंट, and Maag didn't know those spellings. After
+teaching it those words (and testing with different sentences, so it wasn't just
+learning the eval), all four groups are at 100%, with the same 40 cases:
 
 ```
 Language group     cases   intent     loom   metres   overall
@@ -115,29 +128,37 @@ Hindi                 10   100.0%   100.0%   100.0%    100.0%
 Gap (best-worst)            0.0 pts    0.0 pts    0.0 pts    0.0 pts
 ```
 
-This is a small set that we wrote ourselves, so 100% here does not mean 100% in
-a real shed. The next step is to add transcripts recorded from real weavers.
+I should be honest that 40 sentences I wrote myself is a small test. It doesn't
+mean Maag is perfect in a real shed. The next step is recording real weavers and
+adding what they actually say.
 
-## How it works
+## How it's put together
+
+It's a small FastAPI app with SQLite and a plain HTML/JavaScript front end, with
+no build step.
 
 ```
 app/
-  main.py       FastAPI routes; serves the page
-  parser.py     transcript -> entry / yes-no / question (rule-based, local)
-  numbers.py    Marathi, Hindi, English number words and Devanagari digits <-> int
-  messages.py   every reply in Marathi and Hindi
-  queries.py    weekly pay/metres, lowest loom, stoppage time (confirmed entries only)
-  db.py         SQLite schema and sample seed
-  static/       index.html, app.js, style.css (no build step)
-eval/           cases.jsonl, run_eval.py
-tests/          pytest
+  main.py       the web server and API
+  parser.py     turns a sentence into an entry, a yes/no, or a question
+  numbers.py    number words in Marathi, Hindi and English, plus Devanagari digits
+  messages.py   everything Maag says, in Marathi and Hindi
+  queries.py    weekly pay and metres, lowest loom, stoppage time
+  db.py         database tables and the sample data
+  static/       the page itself
+eval/           the 40 test sentences and the script that scores them
+tests/          automated tests
+SPEC.md         the original spec I worked from
 ```
 
-- **Never guesses.** A number counts as a loom only next to नंबर/माग/loom/मशीन,
-  and as metres only next to मीटर/meter. Anything missing is asked for. A loom
-  outside the shed or metres over the limit (150) is challenged.
-- **Pay = confirmed metres × piece rate.** "This week" means the last 7 days.
-- **API:** `POST /api/parse`, `POST /api/confirm`, `POST /api/ask`,
-  `GET /api/owner/summary`. Interactive docs are at http://localhost:8000/docs.
+The understanding part is plain rules, not AI, and it runs entirely on your own
+machine. A number only counts as a loom if it's next to a word like नंबर, माग or
+मशीन, and only counts as metres if it's next to मीटर. Pay is always confirmed
+metres times the piece rate, and "this week" means the last seven days.
 
-Out of scope for this prototype: login, multiple sheds, dashboards.
+The API is small: `POST /api/parse`, `POST /api/confirm`, `POST /api/ask` and
+`GET /api/owner/summary`. While it's running you can try them at
+http://localhost:8000/docs.
+
+This is a hackathon prototype for a single shed, so there's no login, no support
+for multiple sheds, and no dashboards beyond the one weekly table.
