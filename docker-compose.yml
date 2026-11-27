@@ -1,0 +1,11 @@
+services:
+  maag:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - maag-data:/data   # SQLite file; seeded with sample data on first start
+    restart: unless-stopped
+
+volumes:
+  maag-data:

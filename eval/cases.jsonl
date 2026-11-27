@@ -1,0 +1,40 @@
+{"id": "mr-01", "language_group": "mr", "transcript": "सात नंबरवर आज 42 मीटर", "expected": {"intent": "log_output", "loom": 7, "metres": 42}}
+{"id": "mr-02", "language_group": "mr", "transcript": "पाच नंबर अठ्ठेचाळीस मीटर झाले", "expected": {"intent": "log_output", "loom": 5, "metres": 48}}
+{"id": "mr-03", "language_group": "mr", "transcript": "माग तीन वर पस्तीस मीटर", "expected": {"intent": "log_output", "loom": 3, "metres": 35}}
+{"id": "mr-04", "language_group": "mr", "transcript": "बेचाळीस मीटर", "expected": {"intent": "log_output", "loom": null, "metres": 42}}
+{"id": "mr-05", "language_group": "mr", "transcript": "आठ नंबर बंद, धागा संपला", "expected": {"intent": "log_stop", "loom": 8, "metres": null}}
+{"id": "mr-06", "language_group": "mr", "transcript": "सहा चालू झाला", "expected": {"intent": "log_start", "loom": 6, "metres": null}}
+{"id": "mr-07", "language_group": "mr", "transcript": "हो", "expected": {"intent": "yes", "loom": null, "metres": null}}
+{"id": "mr-08", "language_group": "mr", "transcript": "गणेशचे या आठवड्याचे किती पैसे?", "expected": {"intent": "weaver_week_pay", "loom": null, "metres": null}}
+{"id": "mr-09", "language_group": "mr", "transcript": "आज सगळ्यात कमी कोणत्या मागावर?", "expected": {"intent": "lowest_loom_today", "loom": null, "metres": null}}
+{"id": "mr-10", "language_group": "mr", "transcript": "आज किती वेळ बंद होते?", "expected": {"intent": "stoppage_time_today", "loom": null, "metres": null}}
+{"id": "mrhi-01", "language_group": "mr+hi", "transcript": "सात नंबर पर बयालीस मीटर", "expected": {"intent": "log_output", "loom": 7, "metres": 42}}
+{"id": "mrhi-02", "language_group": "mr+hi", "transcript": "चार नंबर पे पचास मीटर हुआ", "expected": {"intent": "log_output", "loom": 4, "metres": 50}}
+{"id": "mrhi-03", "language_group": "mr+hi", "transcript": "तीन नंबरला चालीस मीटर हो गया", "expected": {"intent": "log_output", "loom": 3, "metres": 40}}
+{"id": "mrhi-04", "language_group": "mr+hi", "transcript": "आठ नंबर पर उनचास मीटर", "expected": {"intent": "log_output", "loom": 8, "metres": 49}}
+{"id": "mrhi-05", "language_group": "mr+hi", "transcript": "दो नंबर बंद है, बिजली गई", "expected": {"intent": "log_stop", "loom": 2, "metres": null}}
+{"id": "mrhi-06", "language_group": "mr+hi", "transcript": "सात नंबर चालू हो गया", "expected": {"intent": "log_start", "loom": 7, "metres": null}}
+{"id": "mrhi-07", "language_group": "mr+hi", "transcript": "नहीं", "expected": {"intent": "no", "loom": null, "metres": null}}
+{"id": "mrhi-08", "language_group": "mr+hi", "transcript": "सुरेश का पगार कितना हुआ?", "expected": {"intent": "weaver_week_pay", "loom": null, "metres": null}}
+{"id": "mrhi-09", "language_group": "mr+hi", "transcript": "गणेश ने कितने मीटर किए?", "expected": {"intent": "weaver_week_metres", "loom": null, "metres": null}}
+{"id": "mrhi-10", "language_group": "mr+hi", "transcript": "मेरे इस हफ्ते कितने पैसे बने?", "expected": {"intent": "my_week_pay", "loom": null, "metres": null}}
+{"id": "mren-01", "language_group": "mr+en", "transcript": "loom सात, forty two meter", "expected": {"intent": "log_output", "loom": 7, "metres": 42}}
+{"id": "mren-02", "language_group": "mr+en", "transcript": "सात नंबर वर 42 meter", "expected": {"intent": "log_output", "loom": 7, "metres": 42}}
+{"id": "mren-03", "language_group": "mr+en", "transcript": "लूम नंबर पाच वर चाळीस मीटर", "expected": {"intent": "log_output", "loom": 5, "metres": 40}}
+{"id": "mren-04", "language_group": "mr+en", "transcript": "machine 2 वर 38 meter", "expected": {"intent": "log_output", "loom": 2, "metres": 38}}
+{"id": "mren-05", "language_group": "mr+en", "transcript": "सात नंबर स्टॉप झाला, warp तुटला", "expected": {"intent": "log_stop", "loom": 7, "metres": null}}
+{"id": "mren-06", "language_group": "mr+en", "transcript": "फोर नंबर स्टार्ट झाला", "expected": {"intent": "log_start", "loom": 4, "metres": null}}
+{"id": "mren-07", "language_group": "mr+en", "transcript": "yes", "expected": {"intent": "yes", "loom": null, "metres": null}}
+{"id": "mren-08", "language_group": "mr+en", "transcript": "रमेशची salary किती?", "expected": {"intent": "weaver_week_pay", "loom": null, "metres": null}}
+{"id": "mren-09", "language_group": "mr+en", "transcript": "माझं पेमेंट किती झालं?", "expected": {"intent": "my_week_pay", "loom": null, "metres": null}}
+{"id": "mren-10", "language_group": "mr+en", "transcript": "today lowest loom कोणता?", "expected": {"intent": "lowest_loom_today", "loom": null, "metres": null}}
+{"id": "hi-01", "language_group": "hi", "transcript": "मशीन नंबर तीन पर पैंतालीस मीटर", "expected": {"intent": "log_output", "loom": 3, "metres": 45}}
+{"id": "hi-02", "language_group": "hi", "transcript": "लूम नंबर छह पर चालीस मीटर", "expected": {"intent": "log_output", "loom": 6, "metres": 40}}
+{"id": "hi-03", "language_group": "hi", "transcript": "चार नंबर मशीन पर बावन मीटर बना", "expected": {"intent": "log_output", "loom": 4, "metres": 52}}
+{"id": "hi-04", "language_group": "hi", "transcript": "आज पचपन मीटर", "expected": {"intent": "log_output", "loom": null, "metres": 55}}
+{"id": "hi-05", "language_group": "hi", "transcript": "मशीन नंबर पाँच बंद है, ताना टूट गया", "expected": {"intent": "log_stop", "loom": 5, "metres": null}}
+{"id": "hi-06", "language_group": "hi", "transcript": "मशीन नंबर तीन शुरू हो गई", "expected": {"intent": "log_start", "loom": 3, "metres": null}}
+{"id": "hi-07", "language_group": "hi", "transcript": "हां", "expected": {"intent": "yes", "loom": null, "metres": null}}
+{"id": "hi-08", "language_group": "hi", "transcript": "महेश के कितने रुपये बने?", "expected": {"intent": "weaver_week_pay", "loom": null, "metres": null}}
+{"id": "hi-09", "language_group": "hi", "transcript": "आज सबसे कम किस मशीन पर?", "expected": {"intent": "lowest_loom_today", "loom": null, "metres": null}}
+{"id": "hi-10", "language_group": "hi", "transcript": "आज मशीनें कितनी देर बंद रहीं?", "expected": {"intent": "stoppage_time_today", "loom": null, "metres": null}}
