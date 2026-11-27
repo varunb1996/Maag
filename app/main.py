@@ -143,6 +143,16 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
     app = FastAPI(title="Maag", description="Voice bookkeeping for powerloom sheds")
     app.state.conn = conn
 
+    @app.middleware("http")
+    async def always_revalidate(request, call_next):
+        # The page and its JS/CSS must never be served stale from the browser
+        # cache after an update; "no-cache" still allows cheap 304 replies.
+        response = await call_next(request)
+        path = request.url.path
+        if path == "/" or path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     def parse_kwargs() -> dict:
         s = db.get_settings(conn)
         weavers = {}

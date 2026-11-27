@@ -406,6 +406,12 @@ def test_summary_updates_after_confirm(client):
     assert rows["Ganesh"]["metres"] == 268 + 42
 
 
+@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css"])
+def test_browser_always_checks_for_a_newer_page(client, path):
+    # Without this, Chrome can keep showing an old copy after an update.
+    assert client.get(path).headers["cache-control"] == "no-cache"
+
+
 def test_main_screen(client):
     r = client.get("/")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
