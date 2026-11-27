@@ -127,23 +127,30 @@ function el(tag, props = {}, ...children) {
 
 // --- text to speech ----------------------------------------------------
 
-// Never let an English voice read Marathi: that is what gives the English
-// accent. Only Marathi and Hindi voices are used, and every sentence is
-// spoken in the voice's own language (the server sends `speech` in
-// `speech_lang`), so a Hindi voice never reads Marathi.
+// Voice order: Marathi -> Hindi -> an Indian-English voice -> the browser's
+// default. Something is always spoken if any voice exists. A Marathi or Hindi
+// voice gets the sentence in its own language (the server sends `speech` in
+// `speech_lang`); any other voice reads the screen language.
 
 let voices = [];
-let pendingSpeech = null;   // asked to speak before the voice list loaded
-const VOICE_WAIT_MS = 3000;
+let voicesLogged = false;
+let userActivated = false;  // browsers block audio until the first tap or key press
+let speakToken = 0;         // a newer speak() cancels an older one still waiting
+const VOICE_WAIT_MS = 2000;
+const MAX_CHUNK = 150;      // Chrome cuts off long utterances (~15 s) and can get stuck
+const VOICE_TEST = "माग 7, 42 मीटर. बरोबर?";
 
 function voiceLang(v) { return v.lang.replace("_", "-").toLowerCase(); }
+function isIndic(v) { return /^(mr|hi)/.test(voiceLang(v)); }
 
 // "mr" or "hi": what the screen shows (the बोली toggle).
 function displayLang() { return state.lang.startsWith("hi") ? "hi" : "mr"; }
-// "mr" or "hi": what the chosen voice speaks.
+// "mr" or "hi": what the server should write the spoken sentence in.
 function speechLang() {
   const voice = pickVoice();
-  return voice ? (voiceLang(voice).startsWith("hi") ? "hi" : "mr") : displayLang();
+  if (voice && voiceLang(voice).startsWith("hi")) return "hi";
+  if (voice && voiceLang(voice).startsWith("mr")) return "mr";
+  return displayLang();   // non-Indian voice: it reads what is on screen
 }
 function ui() { return STRINGS[displayLang()]; }   // page text to show
 function said() { return STRINGS[speechLang()]; }  // page text to speak
@@ -160,28 +167,55 @@ function indianVoices() {
     .sort((a, b) => b[0] - a[0]).map(([, v]) => v);
 }
 
-// The voice for the current बोली: the one picked for this language, else the
-// best voice in this language, else the best Indian voice there is.
+// The voice to use:
+//   1. the one picked under आवाज for this बोली, if it is still there;
+//   2. a voice in the बोली's language (so हिंदी gets a Hindi voice);
+//   3. Marathi -> Hindi -> "India" / en-IN -> the browser default -> any voice.
 function pickVoice() {
-  const list = indianVoices();
+  if (!voices.length) return null;
   const want = displayLang();
   const chosen = store("voice." + want);
-  return list.find((v) => v.voiceURI === chosen)
-    || list.find((v) => voiceLang(v).startsWith(want))
-    || list[0] || null;
+  const indic = indianVoices();
+  return voices.find((v) => v.voiceURI === chosen)
+    || indic.find((v) => voiceLang(v).startsWith(want))
+    || indic[0]
+    || voices.find((v) => /india/i.test(v.name) || voiceLang(v) === "en-in")
+    || voices.find((v) => v.default)
+    || voices[0];
 }
 
 function loadVoices() {
   voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-  renderVoices();
-  if (pendingSpeech && voices.length) {
-    const text = pendingSpeech;
-    pendingSpeech = null;
-    speak(text);
+  if (voices.length && !voicesLogged) {
+    voicesLogged = true;
+    console.info(`Maag: ${voices.length} voices offered by this browser`);
+    console.table(voices.map((v) => ({ name: v.name, lang: v.lang, default: v.default })));
+    const v = pickVoice();
+    console.info("Maag: picked voice:", v ? `${v.name} (${v.lang})` : "none");
   }
+  renderVoices();
 }
 if (window.speechSynthesis) {
   speechSynthesis.addEventListener("voiceschanged", loadVoices);
+}
+
+// Voices load asynchronously: if the list is empty, wait for "voiceschanged"
+// (at most VOICE_WAIT_MS) before concluding there are none. Called on every
+// speak(), not only at page load.
+function waitForVoices() {
+  if (!window.speechSynthesis) return Promise.resolve([]);
+  voices = speechSynthesis.getVoices();
+  if (voices.length) return Promise.resolve(voices);
+  return new Promise((resolve) => {
+    const done = () => {
+      speechSynthesis.removeEventListener("voiceschanged", done);
+      clearTimeout(timer);
+      loadVoices();
+      resolve(voices);
+    };
+    const timer = setTimeout(done, VOICE_WAIT_MS);
+    speechSynthesis.addEventListener("voiceschanged", done);
+  });
 }
 
 function renderVoices() {
@@ -191,31 +225,65 @@ function renderVoices() {
     value: v.voiceURI, textContent: `${v.name} (${v.lang})`, selected: v === current,
   })));
   $("voice-seg").hidden = list.length === 0;
-  // Voices known and none can read Devanagari: say so instead of mangling it.
-  $("no-indic-voice").hidden = !(voices.length && !list.length);
+  renderVoiceNote();
 }
 
-// `text` is the server's `speech` (already in the voice's language, numbers
-// spelled out: बेचाळीस / बयालीस) or a said() string from this page.
-function speak(text) {
+// Small grey line at the bottom of the talk screen, only when there is no
+// Marathi or Hindi voice. (The talk screen is never shown on the role picker.)
+function renderVoiceNote() {
+  const note = $("voice-note");
+  if (!window.speechSynthesis || indianVoices().length) { note.hidden = true; return; }
+  const voice = pickVoice();
+  let language = voice ? voice.lang : "";
+  try { language = new Intl.DisplayNames(["en"], { type: "language" }).of(voice.lang); } catch (_) {}
+  $("voice-note-text").textContent = voice
+    ? `आवाज: ${voice.name} · Marathi voice not available, using ${language}`
+    : "आवाज नाही · No voice on this device: answers are shown on screen only";
+  $("voice-test").hidden = !voice;
+  note.hidden = false;
+}
+
+// Split at sentence ends (then commas, then spaces) into pieces of at most
+// MAX_CHUNK characters.
+function speechChunks(text) {
+  if (text.length <= MAX_CHUNK) return [text];
+  const chunks = [];
+  let current = "";
+  const push = (piece) => {
+    if ((current + " " + piece).trim().length <= MAX_CHUNK) {
+      current = (current + " " + piece).trim();
+      return;
+    }
+    if (current) chunks.push(current);
+    current = "";
+    if (piece.length <= MAX_CHUNK) { current = piece; return; }
+    const words = piece.split(/\s+/);
+    if (words.length === 1) { chunks.push(piece); return; }   // one huge word: send as is
+    words.forEach(push);
+  };
+  text.split(/(?<=[.?!।])\s+/).forEach(push);
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+// `text` is the server's `speech` (in the voice's language, numbers spelled
+// out: बेचाळीस / बयालीस) or a said() string from this page.
+async function speak(text) {
   state.lastSpoken = text;
   if (!window.speechSynthesis || !text) return;
-  speechSynthesis.cancel();
-  if (!voices.length) {
-    // Chrome loads voices late. Wait for them rather than let the browser's
-    // default (usually English) voice read it.
-    pendingSpeech = text;
-    setTimeout(() => { if (pendingSpeech === text) pendingSpeech = null; }, VOICE_WAIT_MS);
-    return;
-  }
+  if (!userActivated) return;   // no audio before the first tap or key press
+  const token = ++speakToken;
+  speechSynthesis.cancel();     // a stuck or long earlier utterance must not block this one
+  await waitForVoices();
+  if (token !== speakToken) return;   // something newer was asked for meanwhile
   const voice = pickVoice();
-  if (!voice) return;  // only non-Indian voices: the text is on screen
   try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.lang = voice.lang;
-    u.rate = 0.9;
-    speechSynthesis.speak(u);
+    for (const chunk of speechChunks(text)) {
+      const u = new SpeechSynthesisUtterance(chunk);
+      if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = state.lang; }
+      u.rate = 0.9;
+      speechSynthesis.speak(u);
+    }
   } catch (err) {
     console.warn("speech failed; the text is on screen", err);  // never block the flow
   }
@@ -643,6 +711,12 @@ function openTalk(role, weaver = null) {
 // --- wiring ------------------------------------------------------------
 
 function wire() {
+  // Any tap or key press counts as the user gesture that allows audio.
+  const activate = () => { userActivated = true; };
+  document.addEventListener("pointerdown", activate, { capture: true });
+  document.addEventListener("keydown", activate, { capture: true });
+  $("voice-test").addEventListener("click", () => speak(VOICE_TEST));
+
   const mic = $("mic");
   mic.addEventListener("pointerdown", (e) => {
     e.preventDefault();

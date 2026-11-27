@@ -49,10 +49,6 @@
         <strong>Use Chrome for voice</strong>
         <span>आवाजासाठी Chrome वापरा. खाली लिहूनही चालेल.</span>
       </div>
-      <div id="no-indic-voice" class="notice" hidden>
-        <strong>मराठी / हिंदी आवाज नाही</strong>
-        <span>No Marathi or Hindi voice on this device, so answers are shown, not spoken. For a Marathi voice, open this page in Microsoft Edge, or in Chrome on Android.</span>
-      </div>
       <div id="mic-blocked" class="notice" hidden>
         <strong>मायक्रोफोनला परवानगी द्या</strong>
         <span>Allow the microphone in the address bar, then try again.</span>
@@ -103,6 +99,12 @@
         </table>
         <p id="summary-rate" class="rate"></p>
       </section>
+
+      <!-- Only when no Marathi/Hindi voice exists: which voice is used instead. -->
+      <p id="voice-note" class="voice-note" hidden>
+        <span id="voice-note-text"></span>
+        <button id="voice-test" type="button" class="voice-test">Voice test</button>
+      </p>
     </section>
   </main>
 

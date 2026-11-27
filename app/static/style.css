@@ -221,6 +221,11 @@ main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
 .summary tfoot td { font-weight: 800; border-bottom: 0; border-top: 2px solid var(--text); }
 .rate { margin: 10px 0 0; font-size: 17px; color: var(--muted); }
 
+/* One small grey line, only when no Marathi/Hindi voice exists. */
+.voice-note { margin: 32px 0 0; font-size: 14px; line-height: 1.5; color: #9a9a9a; text-align: center; }
+.voice-test { margin-left: 6px; padding: 4px 6px; border: 0; background: none;
+              color: #9a9a9a; font-size: 14px; text-decoration: underline; }
+
 @media (max-width: 420px) {
   .brand-en { display: none; }
 }
