@@ -204,6 +204,31 @@ def test_find_numbers_values(text, expected):
     assert values(text) == expected
 
 
+# --- English numbers written in Devanagari --------------------------------
+# Chrome's mr-IN / hi-IN recognisers write a spoken English "four" as "फोर".
+
+@pytest.mark.parametrize("word,value", [
+    ("वन", 1), ("टू", 2), ("थ्री", 3), ("फोर", 4), ("फाइव", 5), ("फाईव", 5), ("सिक्स", 6),
+    ("सेव्हन", 7), ("सेवन", 7), ("एट", 8), ("नाइन", 9), ("नाईन", 9), ("टेन", 10),
+    ("इलेव्हन", 11), ("ट्वेल्व", 12), ("थर्टीन", 13), ("फिफ्टीन", 15), ("एटीन", 18),
+    ("ट्वेंटी", 20), ("थर्टी", 30), ("फोर्टी", 40), ("फिफ्टी", 50), ("सिक्स्टी", 60),
+    ("सेव्हन्टी", 70), ("एटी", 80), ("नाइन्टी", 90), ("हंड्रेड", 100),
+])
+def test_english_numbers_in_devanagari(word, value):
+    assert to_int(word) == value
+
+
+@pytest.mark.parametrize("text,value", [
+    ("फोर्टी टू", 42), ("थर्टी फाइव", 35), ("फिफ्टी एट", 58), ("वन हंड्रेड", 100),
+])
+def test_devanagari_english_compounds(text, value):
+    assert to_int(text) == value
+
+
+def test_devanagari_english_in_a_sentence():
+    assert values("सेव्हन नंबरवर फोर्टी टू मीटर") == [7, 42]
+
+
 # --- int -> Marathi words, for read-back and answers ----------------------
 
 @pytest.mark.parametrize("value,word", list(enumerate(MARATHI_1_100, start=1)))

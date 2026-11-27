@@ -278,6 +278,29 @@ def test_power_going_is_not_a_start():
     check("बिजली चली गई, मशीन नंबर चार बंद", {"type": "stop", "reason": "power_cut"})
 
 
+# --- English words as Chrome writes them in Devanagari (mr+en) ------------
+# Different sentences from eval/cases.jsonl, so the eval stays a fair check.
+
+@pytest.mark.parametrize("transcript,expected", [
+    case("mr+en", "सेव्हन नंबरवर फोर्टी टू मीटर", intent="log_output", loom=7, metres=42),
+    case("mr+en", "लूम थ्री वर थर्टी फाइव मीटर", intent="log_output", loom=3, metres=35),
+    case("mr+en", "टू नंबर स्टॉप झाला", intent="log_stop", loom=2),
+    case("mr+en", "एट नंबर स्टार्ट केला", intent="log_start", loom=8),
+    case("mr+en", "फाइव नंबर रनिंग झाला", intent="log_start", loom=5),
+    case("mr+en", "सिक्स नंबर बंद, वार्प तुटला", intent="log_stop", loom=6, reason="warp_break"),
+    case("mr+en", "थ्री नंबर बंद, पॉवर गेली", intent="log_stop", loom=3, reason="power_cut"),
+    case("mr+en", "माझी सॅलरी किती झाली?", intent="my_week_pay"),
+    case("mr+en", "माझं पेमेंट सांगा", intent="my_week_pay"),
+    case("mr+en", "सुरेशचं पेमेंट किती?", intent="weaver_week_pay", weaver_name="Suresh"),
+    case("mr+en", "माझं किती मीटर झालं?", intent="my_week_metres"),
+    case("mr+en", "येस", intent="yes"),
+    case("mr+en", "ओके", intent="yes"),
+    case("mr+en", "नो", intent="no"),
+])
+def test_devanagari_english(transcript, expected):
+    check(transcript, expected)
+
+
 # --- a weaver asking about himself ---------------------------------------
 
 @pytest.mark.parametrize("transcript", [

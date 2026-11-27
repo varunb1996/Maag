@@ -89,6 +89,8 @@ Inside Docker: `docker compose run --rm maag python -m pytest -q` and
 them, with 10 in each language group. The script reports intent, loom and metres
 accuracy per group, and the gap between the best and worst group:
 
+The first run showed that **Marathi+English speakers were heard worst**:
+
 ```
 Language group     cases   intent     loom   metres   overall
 Marathi               10   100.0%   100.0%   100.0%    100.0%
@@ -98,9 +100,23 @@ Hindi                 10   100.0%   100.0%   100.0%    100.0%
 Gap (best-worst)           20.0 pts   16.7 pts    0.0 pts   15.0 pts
 ```
 
-Marathi+English speakers are currently heard worst. The recogniser writes English
-words in Devanagari (फोर, स्टार्ट, पेमेंट), and the parser does not know those
-spellings yet. This is the gap to close next.
+The cause: Chrome's Marathi recogniser writes English words in Devanagari
+(फोर, स्टार्ट, पेमेंट), and the parser didn't know those spellings. We taught it
+English numbers and loom words as they are written in Devanagari (वन…नाइन्टी,
+"फोर्टी टू", स्टॉप, स्टार्ट, पेमेंट, सॅलरी, येस/नो), with new tests that use
+different sentences from the eval. We left the eval cases unchanged:
+
+```
+Language group     cases   intent     loom   metres   overall
+Marathi               10   100.0%   100.0%   100.0%    100.0%
+Marathi+Hindi         10   100.0%   100.0%   100.0%    100.0%
+Marathi+English       10   100.0%   100.0%   100.0%    100.0%
+Hindi                 10   100.0%   100.0%   100.0%    100.0%
+Gap (best-worst)            0.0 pts    0.0 pts    0.0 pts    0.0 pts
+```
+
+This is a small set that we wrote ourselves, so 100% here does not mean 100% in
+a real shed. The next step is to add transcripts recorded from real weavers.
 
 ## How it works
 

@@ -40,28 +40,31 @@ LOOM_PREFIX = _p("नंबर number मशीन मशिन machine")
 METRE_PREFIX = _p("मीटर मिटर meter metre")
 METRE_WEAK = _n("मी मि m mtr")   # "मी" is also "I": only used if no loom word is next to it
 
-YES = _n("हो होय हां हांजी yes yeah yep बरोबर ठीक सही ok okay correct")
-NO = _n("नाही नहीं नको नाय चूक गलत no nope wrong")
+# Each list also has the English words as Chrome's Marathi/Hindi recognisers
+# write them in Devanagari (स्टॉप, पेमेंट, येस): Marathi+English speakers
+# say these, and missing them made that group the worst heard in the eval.
+YES = _n("हो होय हां हांजी yes yeah yep बरोबर ठीक सही ok okay correct येस ओके")
+NO = _n("नाही नहीं नको नाय चूक गलत no nope wrong नो")
 QUESTION = _n("किती कितना कितनी कितने किस कोणता कोणती कोणत्या कोण कौन कौनसा "
               "काय क्या how which what")
-PAY_PREFIX = _p("पैस पैश रुपय रुपए पगार मजुरी pay money salar wage")
-LOWEST = _n("कमी कम lowest least minimum")
-STOP_PREFIX = _p("बंद रुक थांब stop")
+PAY_PREFIX = _p("पैस पैश रुपय रुपए पगार मजुरी pay money salar wage पेमेंट सॅलरी सैलरी सॅलेरी")
+LOWEST = _n("कमी कम lowest least minimum लोएस्ट")
+STOP_PREFIX = _p("बंद रुक थांब stop स्टॉप")
 # Running again. Not "चल": "बिजली चली गई" means the power went.
-START_PREFIX = _p("चालू चालु सुरू सुरु शुरू start running")
-SELF = _n("माझे माझा माझी माझ्या मला मी मैं मैंने मेरा मेरे मेरी मुझे my mine me i")
-HUNDRED = _n("सौ शंभर hundred")
+START_PREFIX = _p("चालू चालु सुरू सुरु शुरू start running स्टार्ट रनिंग")
+SELF = _n("माझे माझा माझी माझ्या माझं मला मी मैं मैंने मेरा मेरे मेरी मुझे my mine me i")
+HUNDRED = _n("सौ शंभर hundred हंड्रेड")
 HUNDREDS_SUFFIX = normalize("शे")  # एकशे, दीडशे: 100+ spoken in Marathi
 
 # First match wins, in this order.
 REASONS = [
-    ("warp_break", _p("ताण ताना warp")),
-    ("weft_break", _p("बाण बाना weft")),
+    ("warp_break", _p("ताण ताना warp वार्प")),
+    ("weft_break", _p("बाण बाना weft वेफ्ट")),
     ("beam_change", _p("बीम beam")),
-    ("power_cut", _p("लाईट लाइट light वीज बिजली करंट current power")),
+    ("power_cut", _p("लाईट लाइट light वीज बिजली करंट current power पॉवर पावर")),
     ("mechanical", _p("बेल्ट belt मोटर motor गियर gear शटल shuttle दुरुस्त बिघड "
                       "रिपेअर repair mechanical")),
-    ("yarn_shortage", _p("धागा धागे सूत सुत yarn thread")),
+    ("yarn_shortage", _p("धागा धागे सूत सुत yarn thread यार्न")),
 ]
 
 _DIGIT_MAX = 100_000  # let "160 मीटर" through so it can be challenged

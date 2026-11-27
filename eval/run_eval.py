@@ -95,7 +95,8 @@ def report(tally: dict) -> str:
         if m == "overall":
             def names(target):  # every group on that score, so ties are not hidden
                 return ", ".join(GROUP_NAMES[g] for v, g in values if v == target)
-            summary = f"Best: {names(best)} {best:.1f}%   Worst: {names(worst)} {worst:.1f}%"
+            summary = (f"All groups equal: {best:.1f}%" if best == worst else
+                       f"Best: {names(best)} {best:.1f}%   Worst: {names(worst)} {worst:.1f}%")
     lines.append(f"{'Gap (best-worst)':<18}{'':>6}  " + "  ".join(f"{x:>7}" for x in gaps[:3])
                  + f"  {gaps[3]:>8}")
     lines.append("")

@@ -65,8 +65,21 @@ _EN_UNITS = (
 _EN_TENS = {w: (i + 2) * 10 for i, w in enumerate(
     "twenty thirty forty fifty sixty seventy eighty ninety".split())}
 
-_HUNDRED_WORDS = {"hundred", "सौ", "शंभर"}
-_ONE_WORDS = {"one", "एक"}
+# English number words as Chrome's mr-IN / hi-IN recognisers write them,
+# in Devanagari ("four" -> "फोर"). value -> spellings seen.
+_EN_DEVA_UNITS = {
+    1: "वन", 2: "टू", 3: "थ्री", 4: "फोर", 5: "फाइव फाईव", 6: "सिक्स", 7: "सेव्हन सेवन",
+    8: "एट", 9: "नाइन नाईन", 10: "टेन", 11: "इलेव्हन इलेवन", 12: "ट्वेल्व ट्वेल्व्ह",
+    13: "थर्टीन", 14: "फोर्टीन", 15: "फिफ्टीन", 16: "सिक्स्टीन", 17: "सेव्हनटीन सेवनटीन",
+    18: "एटीन", 19: "नाइनटीन नाईनटीन",
+}
+_EN_DEVA_TENS = {
+    20: "ट्वेंटी ट्वेन्टी", 30: "थर्टी", 40: "फोर्टी", 50: "फिफ्टी", 60: "सिक्स्टी",
+    70: "सेव्हन्टी सेवंटी सेवन्टी", 80: "एटी एट्टी", 90: "नाइन्टी नाइंटी नाईन्टी",
+}
+
+_HUNDRED_WORDS = {"hundred", "सौ", "शंभर", "हंड्रेड"}
+_ONE_WORDS = {"one", "एक", "वन"}
 
 # Marathi case endings glued onto a number ("सातवर" = on seven).
 # Longest first so "च्या" wins over "च".
@@ -92,9 +105,14 @@ def normalize(text: str) -> str:
     return unicodedata.normalize("NFC", text).translate(_DEVANAGARI_DIGITS)
 
 
+def _spellings(table: dict[int, str]) -> list[tuple[str, int]]:
+    return [(w, v) for v, words in table.items() for w in words.split()]
+
+
 def _build_words() -> dict[str, int]:
     pairs = [(w, i) for i, w in enumerate(_EN_UNITS)]
     pairs += list(_EN_TENS.items()) + [("hundred", 100)]
+    pairs += _spellings(_EN_DEVA_UNITS) + _spellings(_EN_DEVA_TENS) + [("हंड्रेड", 100)]
     pairs += [(w, i) for i, w in enumerate(_MARATHI, start=1)]
     pairs += [(w, i) for i, w in enumerate(_HINDI, start=1)]
     pairs += list(_VARIANTS.items())
@@ -109,6 +127,14 @@ def _build_words() -> dict[str, int]:
 
 WORDS = _build_words()
 assert len(_MARATHI) == 100 and len(_HINDI) == 100
+
+# English tens and units (Latin or Devanagari) that combine: "forty two", "फोर्टी टू".
+_COMPOUND_TENS = {normalize(w): v for w, v in [*_EN_TENS.items(), *_spellings(_EN_DEVA_TENS)]}
+_COMPOUND_UNITS = {normalize(w): v for w, v in
+                   [*((w, i) for i, w in enumerate(_EN_UNITS[1:10], start=1)),
+                    *((w, v) for w, v in _spellings(_EN_DEVA_UNITS) if v <= 9)]}
+_HUNDRED_WORDS = {normalize(w) for w in _HUNDRED_WORDS}
+_ONE_WORDS = {normalize(w) for w in _ONE_WORDS}
 
 
 @dataclass(frozen=True)
@@ -156,8 +182,8 @@ def _match_at(tokens: list[str], i: int, digit_max: int = 100) -> NumberMatch | 
     nxt = tokens[i + 1] if i + 1 < len(tokens) else None
     if tok in _ONE_WORDS and nxt in _HUNDRED_WORDS:           # "one hundred", "एक सौ"
         return NumberMatch(100, i, i + 1)
-    if tok in _EN_TENS and nxt in _EN_UNITS[1:10]:            # "forty two"
-        return NumberMatch(_EN_TENS[tok] + _EN_UNITS.index(nxt), i, i + 1)
+    if tok in _COMPOUND_TENS and nxt in _COMPOUND_UNITS:      # "forty two", "फोर्टी टू"
+        return NumberMatch(_COMPOUND_TENS[tok] + _COMPOUND_UNITS[nxt], i, i + 1)
     value = _token_value(tok, digit_max)
     return None if value is None else NumberMatch(value, i, i)
 
