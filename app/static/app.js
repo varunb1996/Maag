@@ -4,29 +4,73 @@
 
 const $ = (id) => document.getElementById(id);
 
-const REASONS = {
-  warp_break: "ताणा तुटला", weft_break: "बाणा तुटला", beam_change: "बीम बदल",
-  power_cut: "लाईट गेली", mechanical: "मशीन बिघाड", yarn_shortage: "धागा संपला", other: "बंद",
+// Everything the page itself shows or says, in Marathi and Hindi. Shown in
+// the बोली language; spoken in the voice's language (see said()), so a
+// Hindi voice never reads a Marathi sentence.
+const STRINGS = {
+  mr: {
+    hold: "दाबा आणि बोला",
+    holdAnswer: "दाबा आणि उत्तर सांगा",
+    holdYesNo: "हो / नाही बोला, किंवा बटण दाबा",
+    holdOwner: "दाबा आणि प्रश्न विचारा",
+    listening: "ऐकतोय…",
+    listenHold: "बोला… झाल्यावर बटण सोडा",
+    listenTap: "बोला… थांबल्यावर आपोआप पाठवेल",
+    heardNothing: "काहीच ऐकू आले नाही. पुन्हा बोला.",
+    notUnderstood: "समजले नाही.",
+    offline: "सर्व्हरशी संपर्क झाला नाही. पुन्हा प्रयत्न करा.",
+    "audio-capture": "मायक्रोफोन सापडला नाही. मायक्रोफोन जोडा, किंवा खाली लिहा.",
+    "network": "आवाज ओळखण्यासाठी इंटरनेट लागते. इंटरनेट तपासा, किंवा खाली लिहा.",
+    "language-not-supported": "या ब्राउझरमध्ये ही भाषा ओळखता येत नाही. हिंदी निवडा, किंवा खाली लिहा.",
+    padLoom: "माग नंबर · Loom",
+    padMetres: "मीटर · Metres",
+    tileLoom: "माग", tileMetres: "मीटर", tileReason: "कारण", tileStatus: "स्थिती", running: "चालू",
+    owner: "मालक",
+    yes: "हो", no: "नाही", cancel: "रद्द करा · Cancel",
+    summaryTitle: "या आठवड्याचा हिशोब", colWeaver: "विणकर", colMetres: "मीटर", colRupees: "रुपये",
+    total: "एकूण", rate: "दर ₹{rate} प्रति मीटर",
+    placeholder: "उदा. सात नंबरवर आज 42 मीटर",
+    placeholderOwner: "उदा. गणेशचे या आठवड्याचे किती पैसे?",
+    sample: "माग सात, बेचाळीस मीटर. बरोबर?",
+    reasons: { warp_break: "ताणा तुटला", weft_break: "बाणा तुटला", beam_change: "बीम बदल",
+               power_cut: "लाईट गेली", mechanical: "मशीन बिघाड", yarn_shortage: "धागा संपला",
+               other: "बंद" },
+    examples: ["गणेशचे या आठवड्याचे किती पैसे?", "आज सगळ्यात कमी कोणत्या मागावर?",
+               "आज किती वेळ बंद होते?"],
+  },
+  hi: {
+    hold: "दबाइए और बोलिए",
+    holdAnswer: "दबाइए और जवाब बोलिए",
+    holdYesNo: "हां / नहीं बोलिए, या बटन दबाइए",
+    holdOwner: "दबाइए और सवाल पूछिए",
+    listening: "सुन रहा हूँ…",
+    listenHold: "बोलिए… फिर बटन छोड़िए",
+    listenTap: "बोलिए… रुकने पर अपने आप भेजेगा",
+    heardNothing: "कुछ सुनाई नहीं दिया. फिर से बोलिए.",
+    notUnderstood: "समझ नहीं आया.",
+    offline: "सर्वर से संपर्क नहीं हुआ. फिर से कोशिश कीजिए.",
+    "audio-capture": "माइक्रोफ़ोन नहीं मिला. माइक जोड़िए, या नीचे लिखिए.",
+    "network": "आवाज़ पहचानने के लिए इंटरनेट चाहिए. इंटरनेट देखिए, या नीचे लिखिए.",
+    "language-not-supported": "इस ब्राउज़र में यह भाषा नहीं पहचानी जाती. मराठी चुनिए, या नीचे लिखिए.",
+    padLoom: "मशीन नंबर · Loom",
+    padMetres: "मीटर · Metres",
+    tileLoom: "मशीन", tileMetres: "मीटर", tileReason: "कारण", tileStatus: "स्थिति", running: "चालू",
+    owner: "मालिक",
+    yes: "हां", no: "नहीं", cancel: "रद्द करें · Cancel",
+    summaryTitle: "इस हफ़्ते का हिसाब", colWeaver: "बुनकर", colMetres: "मीटर", colRupees: "रुपये",
+    total: "कुल", rate: "रेट ₹{rate} प्रति मीटर",
+    placeholder: "जैसे: सात नंबर पर 42 मीटर",
+    placeholderOwner: "जैसे: गणेश के इस हफ़्ते कितने पैसे?",
+    sample: "मशीन सात, बयालीस मीटर. सही है?",
+    reasons: { warp_break: "ताना टूटा", weft_break: "बाना टूटा", beam_change: "बीम बदलना",
+               power_cut: "बिजली गई", mechanical: "मशीन खराब", yarn_shortage: "धागा खत्म",
+               other: "बंद" },
+    examples: ["गणेश के इस हफ़्ते कितने पैसे?", "आज सबसे कम किस मशीन पर?",
+               "आज मशीनें कितनी देर बंद रहीं?"],
+  },
 };
-const OWNER_EXAMPLES = [
-  "गणेशचे या आठवड्याचे किती पैसे?",
-  "आज सगळ्यात कमी कोणत्या मागावर?",
-  "आज किती वेळ बंद होते?",
-];
-const TEXT = {
-  hold: "दाबा आणि बोला",
-  holdAnswer: "दाबा आणि उत्तर सांगा",
-  holdYesNo: "हो / नाही बोला, किंवा बटण दाबा",
-  holdOwner: "दाबा आणि प्रश्न विचारा",
-  listening: "ऐकतोय…",
-  listenHold: "बोला… झाल्यावर बटण सोडा",
-  listenTap: "बोला… थांबल्यावर आपोआप पाठवेल",
-  heardNothing: "काहीच ऐकू आले नाही. पुन्हा बोला.",
-  notUnderstood: "समजले नाही.",
-  offline: "सर्व्हरशी संपर्क झाला नाही. पुन्हा प्रयत्न करा.",
-  padLoom: "माग नंबर · Loom",
-  padMetres: "मीटर · Metres",
-};
+// Recogniser errors that are not "you said nothing" (keys into STRINGS).
+const SR_ERRORS = ["audio-capture", "network", "language-not-supported"];
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const params = new URLSearchParams(location.search);
@@ -84,14 +128,25 @@ function el(tag, props = {}, ...children) {
 // --- text to speech ----------------------------------------------------
 
 // Never let an English voice read Marathi: that is what gives the English
-// accent. Only Marathi and Hindi voices are used, best first.
+// accent. Only Marathi and Hindi voices are used, and every sentence is
+// spoken in the voice's own language (the server sends `speech` in
+// `speech_lang`), so a Hindi voice never reads Marathi.
 
 let voices = [];
 let pendingSpeech = null;   // asked to speak before the voice list loaded
 const VOICE_WAIT_MS = 3000;
-const SAMPLE_SPEECH = "माग सात, बेचाळीस मीटर. बरोबर?";
 
 function voiceLang(v) { return v.lang.replace("_", "-").toLowerCase(); }
+
+// "mr" or "hi": what the screen shows (the बोली toggle).
+function displayLang() { return state.lang.startsWith("hi") ? "hi" : "mr"; }
+// "mr" or "hi": what the chosen voice speaks.
+function speechLang() {
+  const voice = pickVoice();
+  return voice ? (voiceLang(voice).startsWith("hi") ? "hi" : "mr") : displayLang();
+}
+function ui() { return STRINGS[displayLang()]; }   // page text to show
+function said() { return STRINGS[speechLang()]; }  // page text to speak
 
 // Marathi first, then Hindi; within each, natural/online voices first
 // (Edge "Aarohi", "Manohar", "Swara"; Chrome "Google हिन्दी").
@@ -105,10 +160,15 @@ function indianVoices() {
     .sort((a, b) => b[0] - a[0]).map(([, v]) => v);
 }
 
+// The voice for the current बोली: the one picked for this language, else the
+// best voice in this language, else the best Indian voice there is.
 function pickVoice() {
   const list = indianVoices();
-  const chosen = store("voice");
-  return list.find((v) => v.voiceURI === chosen) || list[0] || null;
+  const want = displayLang();
+  const chosen = store("voice." + want);
+  return list.find((v) => v.voiceURI === chosen)
+    || list.find((v) => voiceLang(v).startsWith(want))
+    || list[0] || null;
 }
 
 function loadVoices() {
@@ -135,8 +195,8 @@ function renderVoices() {
   $("no-indic-voice").hidden = !(voices.length && !list.length);
 }
 
-// `text` comes from the server's `speech` field: numbers already spelled out
-// in Marathi words, so the voice says बेचाळीस, not "forty-two".
+// `text` is the server's `speech` (already in the voice's language, numbers
+// spelled out: बेचाळीस / बयालीस) or a said() string from this page.
 function speak(text) {
   state.lastSpoken = text;
   if (!window.speechSynthesis || !text) return;
@@ -150,10 +210,8 @@ function speak(text) {
   }
   const voice = pickVoice();
   if (!voice) return;  // only non-Indian voices: the text is on screen
-  // Hindi has no ळ; Hindi voices stumble on it (चाळीस), ल is the nearest sound.
-  const said = voiceLang(voice).startsWith("mr") ? text : text.replace(/ळ/g, "ल");
   try {
-    const u = new SpeechSynthesisUtterance(said);
+    const u = new SpeechSynthesisUtterance(text);
     u.voice = voice;
     u.lang = voice.lang;
     u.rate = 0.9;
@@ -173,13 +231,6 @@ const TAP_MS = 400;        // shorter press than this = a tap
 const PAUSE_MS = 1000;     // tap mode: silence after a finished phrase ends the turn
 const QUIET_MS = 7000;     // tap mode: nothing heard at all -> stop
 const TAP_MAX_MS = 15000;  // tap mode: never listen longer than this
-
-// Recogniser errors that are not "you said nothing": say what is wrong.
-const SR_ERRORS = {
-  "audio-capture": "मायक्रोफोन सापडला नाही. मायक्रोफोन जोडा, किंवा खाली लिहा.",
-  "network": "आवाज ओळखण्यासाठी इंटरनेट लागते. इंटरनेट तपासा, किंवा खाली लिहा.",
-  "language-not-supported": "या ब्राउझरमध्ये ही भाषा ओळखता येत नाही. हिंदी निवडा, किंवा खाली लिहा.",
-};
 
 let session = null;  // one object per turn, so late events from an old turn are ignored
 
@@ -231,15 +282,15 @@ function startListening() {
     setListening(false);
     render();
     if (me.error === "not-allowed" || me.error === "service-not-allowed") return micBlocked();
-    if (SR_ERRORS[me.error]) return systemError(SR_ERRORS[me.error]);
+    if (SR_ERRORS.includes(me.error)) return systemError(me.error);
     const alts = alternatives(me.results);
-    if (!alts.length) return fail(TEXT.heardNothing);
+    if (!alts.length) return fail(ui().heardNothing, said().heardNothing);
     submit(alts);
   };
 
   try { rec.start(); } catch (_) { session = null; return; }
   setListening(true);
-  showLive(TEXT.listening, true);
+  showLive(ui().listening, true);
   render();
 }
 
@@ -274,15 +325,19 @@ function micBlocked() {
 
 // The device or network failed, not the speaker: explain, offer the text
 // box, and do not count it as a failed try.
-function systemError(text) {
+function systemError(key) {
   showLive("", false);
-  showCard({ kind: "error", text });
-  speak(text);
+  showCard({ kind: "error", text: ui()[key] });
+  speak(said()[key]);
   state.textOn = true;
   render();
 }
 
 // --- talking to the server ---------------------------------------------
+
+// Every request says which language to show (`lang`) and which language the
+// voice speaks (`speech_lang`); the server answers with both.
+function langs() { return { lang: displayLang(), speech_lang: speechLang() }; }
 
 async function submit(alts) {
   if (state.busy) return;
@@ -290,7 +345,9 @@ async function submit(alts) {
   showLive(alts[0], false);
   try {
     if (state.role === "owner") {
-      const res = await api("/api/ask", { transcript: alts[0], alternatives: alts.slice(1), role: "owner" });
+      const res = await api("/api/ask", {
+        transcript: alts[0], alternatives: alts.slice(1), role: "owner", ...langs(),
+      });
       onAnswer(res);
       loadSummary();
     } else if (state.entry) {
@@ -298,14 +355,14 @@ async function submit(alts) {
     } else {
       const res = await api("/api/parse", {
         transcript: alts[0], alternatives: alts.slice(1),
-        role: "weaver", weaver_id: state.weaver.id, language: state.lang,
+        role: "weaver", weaver_id: state.weaver.id, language: state.lang, ...langs(),
       });
       onParse(res);
     }
   } catch (err) {
     console.error(err);
-    showCard({ kind: "error", text: TEXT.offline });
-    speak(TEXT.offline);
+    showCard({ kind: "error", text: ui().offline });
+    speak(said().offline);
   } finally {
     state.busy = false;
   }
@@ -316,7 +373,7 @@ async function submit(alts) {
 async function confirmWith(alts) {
   let res;
   for (const answer of alts) {
-    res = await api("/api/confirm", { entry_id: state.entry.entry_id, answer });
+    res = await api("/api/confirm", { entry_id: state.entry.entry_id, answer, ...langs() });
     if (res.understood) break;
   }
   onConfirm(res);
@@ -330,7 +387,7 @@ function onParse(res) {
 
 function onConfirm(res) {
   if (!res.understood) {
-    return fail(`${TEXT.notUnderstood} ${res.text}`, `${TEXT.notUnderstood} ${res.speech}`);
+    return fail(`${ui().notUnderstood} ${res.text}`, `${said().notUnderstood} ${res.speech}`);
   }
   if (res.done) {
     state.entry = null;
@@ -400,13 +457,14 @@ function showCard(args) {
   const tiles = $("tiles");
   tiles.replaceChildren();
   if (entry) {
-    tiles.append(tile("माग", entry.loom, { asked: askField === "loom" }));
+    const s = ui();
+    tiles.append(tile(s.tileLoom, entry.loom, { asked: askField === "loom" }));
     if (entry.type === "output") {
-      tiles.append(tile("मीटर", entry.metres, { asked: askField === "metres" }));
+      tiles.append(tile(s.tileMetres, entry.metres, { asked: askField === "metres" }));
     } else if (entry.type === "start") {
-      tiles.append(tile("स्थिती", "चालू", { wide: true }));
+      tiles.append(tile(s.tileStatus, s.running, { wide: true }));
     } else {
-      tiles.append(tile("कारण", REASONS[entry.reason] || REASONS.other, { wide: true }));
+      tiles.append(tile(s.tileReason, s.reasons[entry.reason] || s.reasons.other, { wide: true }));
     }
   }
   $("card-text").textContent = num(text);
@@ -421,22 +479,25 @@ function render() {
   $("mic-wrap").hidden = !SR;
   $("no-voice").hidden = !!SR;
   $("text-form").hidden = !state.textOn;
-  $("text-input").placeholder = owner ? "उदा. गणेशचे या आठवड्याचे किती पैसे?"
-    : num("उदा. सात नंबरवर आज 42 मीटर");
-  $("lang").hidden = !SR;
+  const s = ui();
+  $("text-input").placeholder = owner ? s.placeholderOwner : num(s.placeholder);
   $("text-toggle").hidden = !SR || state.textOn;
   $("examples").hidden = !owner;
   $("summary").hidden = !owner;
-  $("mic-hint").textContent = session ? (session.mode === "tap" ? TEXT.listenTap : TEXT.listenHold)
-    : owner ? TEXT.holdOwner
-    : !entry ? TEXT.hold : entry.ask_field ? TEXT.holdAnswer : TEXT.holdYesNo;
+  $("mic-hint").textContent = session ? (session.mode === "tap" ? s.listenTap : s.listenHold)
+    : owner ? s.holdOwner
+    : !entry ? s.hold : entry.ask_field ? s.holdAnswer : s.holdYesNo;
+  if (state.role) $("who").textContent = owner ? s.owner : state.weaver.display_name;
+  $("yes").replaceChildren(s.yes, " ", el("span", { className: "en", textContent: "Yes" }));
+  $("no").replaceChildren(s.no, " ", el("span", { className: "en", textContent: "No" }));
+  $("cancel").textContent = s.cancel;
 
   // Number pad: after two failed tries, whenever a number is what we need.
   const needNumber = !owner && (!entry || entry.ask_field);
   $("keypad").hidden = !(state.padOn && needNumber);
   if (!$("keypad").hidden) {
     const field = entry ? entry.ask_field : state.pad.loom === null ? "loom" : "metres";
-    $("pad-label").textContent = field === "loom" ? TEXT.padLoom : TEXT.padMetres;
+    $("pad-label").textContent = field === "loom" ? s.padLoom : s.padMetres;
     $("pad-value").textContent = num(state.pad.value) || " ";
   }
   document.querySelectorAll(".lang-btn").forEach((b) =>
@@ -512,16 +573,40 @@ async function loadSummary() {
 
 function renderSummary() {
   const s = state.summary;
+  const words = ui();
+  $("summary-title").replaceChildren(words.summaryTitle, " ",
+    el("span", { className: "en", textContent: "Last 7 days" }));
+  $("col-weaver").textContent = words.colWeaver;
+  $("col-metres").textContent = words.colMetres;
+  $("col-rupees").textContent = words.colRupees;
   if (!s) return;
   $("summary-body").replaceChildren(...s.weavers.map((w) => el("tr", {},
     el("td", { textContent: w.display_name }),
     el("td", { textContent: num(w.metres) }),
     el("td", { textContent: `₹${num(w.pay_text)}` }))));
   $("summary-foot").replaceChildren(el("tr", {},
-    el("td", { textContent: "एकूण" }),
+    el("td", { textContent: words.total }),
     el("td", { textContent: num(s.total_metres) }),
     el("td", { textContent: `₹${num(rupees(s.total_pay))}` })));
-  $("summary-rate").textContent = `दर ₹${num(rupees(s.rate))} प्रति मीटर · Rate per metre`;
+  $("summary-rate").textContent =
+    `${words.rate.replace("{rate}", num(rupees(s.rate)))} · Rate per metre`;
+}
+
+function renderExamples() {
+  $("examples").replaceChildren(...ui().examples.map((q) =>
+    el("button", { type: "button", className: "chip", textContent: q, onclick: () => submit([q]) })));
+}
+
+// Switch the बोली: recognition, screen text and (if there is one) a voice in
+// that language all follow.
+function setLang(lang) {
+  state.lang = lang;
+  store("lang", lang);
+  renderVoices();
+  renderSummary();
+  renderExamples();
+  if (state.lastCard && !$("card").hidden) showCard(state.lastCard);
+  render();
 }
 
 // --- screens -----------------------------------------------------------
@@ -540,7 +625,7 @@ async function showPicker() {
     }, el("span", { className: "card-name", textContent: w.display_name }),
        el("span", { className: "card-sub", textContent: w.name }))));
   } catch (err) {
-    $("weaver-cards").replaceChildren(el("p", { textContent: TEXT.offline }));
+    $("weaver-cards").replaceChildren(el("p", { textContent: ui().offline }));
   }
 }
 
@@ -548,7 +633,6 @@ function openTalk(role, weaver = null) {
   state.role = role; state.weaver = weaver;
   $("picker").hidden = true; $("talk").hidden = false;
   $("back").hidden = false;
-  $("who").textContent = role === "owner" ? "मालक" : weaver.display_name;
   $("card").hidden = true;
   showLive("", false);
   if (role === "owner") loadSummary();
@@ -574,9 +658,9 @@ function wire() {
     if (e.key === " " || e.key === "Enter") { e.preventDefault(); releaseMic(); }
   });
 
-  $("yes").addEventListener("click", () => submit(["हो"]));
-  $("no").addEventListener("click", () => submit(["नाही"]));
-  $("cancel").addEventListener("click", () => submit(["नाही"]));
+  $("yes").addEventListener("click", () => submit([ui().yes]));
+  $("no").addEventListener("click", () => submit([ui().no]));
+  $("cancel").addEventListener("click", () => submit([ui().no]));
   $("replay").addEventListener("click", () => speak(state.lastSpoken));
   $("back").addEventListener("click", showPicker);
   $("owner-card").addEventListener("click", () => openTalk("owner"));
@@ -590,20 +674,17 @@ function wire() {
     submit([text]);
   });
 
-  document.querySelectorAll(".lang-btn").forEach((b) => b.addEventListener("click", () => {
-    state.lang = b.dataset.lang;
-    store("lang", state.lang);
-    render();
-  }));
+  document.querySelectorAll(".lang-btn").forEach((b) =>
+    b.addEventListener("click", () => setLang(b.dataset.lang)));
   document.querySelectorAll(".digit-btn").forEach((b) =>
     b.addEventListener("click", () => setDigits(b.dataset.digits)));
   $("voice").addEventListener("change", () => {
-    store("voice", $("voice").value);
-    speak(state.lastSpoken || SAMPLE_SPEECH);   // let them hear the voice they picked
+    store("voice." + displayLang(), $("voice").value);   // remembered per बोली
+    speak(said().sample);   // a sample in the picked voice's own language
   });
 
-  $("examples").replaceChildren(...OWNER_EXAMPLES.map((q) =>
-    el("button", { type: "button", className: "chip", textContent: q, onclick: () => submit([q]) })));
+  renderExamples();
+  renderSummary();
   buildPad();
 }
 

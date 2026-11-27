@@ -8,7 +8,8 @@ must map to None (the parser never guesses).
 
 import pytest
 
-from app.numbers import find_numbers, spoken_marathi, to_int, to_marathi_words
+from app.numbers import (find_numbers, spoken_marathi, spoken_text, to_hindi_words, to_int,
+                         to_marathi_words)
 
 # Canonical spellings, index i -> value i+1. Kept independent of the
 # implementation's tables on purpose: if a word is wrong in either place,
@@ -243,6 +244,44 @@ def test_marathi_words_above_100(value, words):
 ])
 def test_spoken_marathi_replaces_digits_with_words(text, spoken):
     assert spoken_marathi(text) == spoken
+
+
+# --- int -> Hindi words, so a Hindi voice says बयालीस, not बेचाळीस --------
+
+@pytest.mark.parametrize("value,word", list(enumerate(HINDI_1_100, start=1)))
+def test_hindi_words_round_trip_1_to_100(value, word):
+    assert to_hindi_words(value) == word
+
+
+@pytest.mark.parametrize("value,words", [
+    (0, "शून्य"),
+    (101, "एक सौ एक"),
+    (150, "एक सौ पचास"),
+    (200, "दो सौ"),
+    (268, "दो सौ अड़सठ"),
+    (670, "छह सौ सत्तर"),
+    (1000, "एक हज़ार"),
+    (1187, "एक हज़ार एक सौ सत्तासी"),
+    (100000, "एक लाख"),
+    (250075, "दो लाख पचास हज़ार पचहत्तर"),
+])
+def test_hindi_words_above_100(value, words):
+    assert to_hindi_words(value) == words
+
+
+@pytest.mark.parametrize("text,spoken", [
+    ("मशीन 7, 42 मीटर. सही है?", "मशीन सात, बयालीस मीटर. सही है?"),
+    ("गणेश: इस हफ़्ते 268 मीटर, 670 रुपये.", "गणेश: इस हफ़्ते दो सौ अड़सठ मीटर, छह सौ सत्तर रुपये."),
+    ("1187.50 रुपये", "एक हज़ार एक सौ सत्तासी रुपये पचास पैसे"),
+    ("1 घंटा 5 मिनट", "एक घंटा पाँच मिनट"),
+])
+def test_spoken_hindi(text, spoken):
+    assert spoken_text(text, "hi") == spoken
+
+
+def test_spoken_text_marathi_matches_spoken_marathi():
+    text = "गणेश: या आठवड्यात 268 मीटर, 662.50 रुपये."
+    assert spoken_text(text, "mr") == spoken_marathi(text)
 
 
 def test_find_numbers_digit_max_allows_larger_digit_input():

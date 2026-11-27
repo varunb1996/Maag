@@ -211,24 +211,55 @@ def to_marathi_words(n: int) -> str:
     return " ".join(parts)
 
 
+def to_hindi_words(n: int) -> str:
+    """Spell a whole number in Hindi, Indian grouping (हज़ार, लाख, करोड़).
+
+    268 -> "दो सौ अड़सठ", 1187 -> "एक हज़ार एक सौ सत्तासी".
+    """
+    if n < 0:
+        raise ValueError("negative numbers are not spoken")
+    if n == 0:
+        return "शून्य"
+    if n <= 100:
+        return _HINDI[n - 1]
+    parts = []
+    for size, name in ((10**7, "करोड़"), (10**5, "लाख"), (1000, "हज़ार")):
+        if n >= size:
+            parts.append(f"{to_hindi_words(n // size)} {name}")
+            n %= size
+    if n >= 100:
+        parts.append(f"{_HINDI[n // 100 - 1]} सौ")
+        n %= 100
+    if n:
+        parts.append(_HINDI[n - 1])
+    return " ".join(parts)
+
+
+_WORDS_BY_LANG = {"mr": to_marathi_words, "hi": to_hindi_words}
 _RUPEES_WITH_PAISE = re.compile(r"(\d+)\.(\d{2}) रुपये")
 _WHOLE_NUMBER = re.compile(r"\d+")
 
 
-def spoken_marathi(text: str) -> str:
-    """Screen text -> text for speech: every number becomes Marathi words.
+def spoken_text(text: str, lang: str = "mr") -> str:
+    """Screen text -> text for speech: every number becomes words in `lang`.
 
-    Voices read digits in their own language ("42" -> "forty-two" or
-    बयालीस); spelled-out Devanagari is read as Marathi by a Marathi or Hindi
-    voice. "662.50 रुपये" becomes "... रुपये पन्नास पैसे".
+    Voices read digits in their own language ("42" -> "forty-two"), so the
+    number is spelled out in the voice's language: बेचाळीस for Marathi,
+    बयालीस for Hindi. "662.50 रुपये" becomes "... रुपये पन्नास पैसे".
     """
+    words = _WORDS_BY_LANG[lang]
+
     def rupees(m: re.Match) -> str:
-        words = f"{to_marathi_words(int(m.group(1)))} रुपये"
+        said = f"{words(int(m.group(1)))} रुपये"
         paise = int(m.group(2))
-        return f"{words} {to_marathi_words(paise)} पैसे" if paise else words
+        return f"{said} {words(paise)} पैसे" if paise else said
 
     text = _RUPEES_WITH_PAISE.sub(rupees, text)
-    return _WHOLE_NUMBER.sub(lambda m: to_marathi_words(int(m.group())), text)
+    return _WHOLE_NUMBER.sub(lambda m: words(int(m.group())), text)
+
+
+def spoken_marathi(text: str) -> str:
+    return spoken_text(text, "mr")
 
 
 def to_int(text: str) -> int | None:

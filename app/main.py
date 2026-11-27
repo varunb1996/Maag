@@ -8,11 +8,15 @@ Flow for an entry:
 Questions:
   POST /api/ask      "गणेशचे या आठवड्याचे किती पैसे?" -> spoken answer
   GET  /api/owner/summary -> weekly metres and wages per weaver
+
+Languages: every reply has `text` in `lang` (what the screen shows) and
+`speech` in `speech_lang` (the language of the voice that will read it,
+numbers spelled out). A Hindi voice therefore always gets a Hindi
+sentence, never a Marathi one.
 """
 
 from __future__ import annotations
 
-import functools
 import os
 import threading
 from pathlib import Path
@@ -24,7 +28,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import db
-from app.numbers import find_numbers, spoken_marathi
+from app.messages import reason_text, t
+from app.numbers import find_numbers, spoken_text
 from app.parser import parse
 from app.queries import answer, format_rupees, weaver_week
 
@@ -33,33 +38,41 @@ STATIC = Path(__file__).parent / "static"
 LOG_INTENTS = {"log_output", "log_stop", "log_start"}
 QUESTION_INTENTS = {"weaver_week_pay", "weaver_week_metres", "my_week_pay", "my_week_metres",
                     "lowest_loom_today", "stoppage_time_today"}
-REASON_TEXT = {
-    "warp_break": "ताणा तुटला", "weft_break": "बाणा तुटला", "beam_change": "बीम बदल",
-    "power_cut": "लाईट गेली", "mechanical": "मशीन बिघाड", "yarn_shortage": "धागा संपला",
-    "other": None,
-}
-TEXT_NOT_UNDERSTOOD = "समजले नाही. पुन्हा सांगा."
-TEXT_CANCELLED = "रद्द केले."
+
+Lang = Literal["mr", "hi"]
 
 
-class ParseRequest(BaseModel):
+class Voiced(BaseModel):
+    lang: Lang = "mr"                 # screen text
+    speech_lang: Lang | None = None   # voice; defaults to `lang`
+
+
+class ParseRequest(Voiced):
     transcript: str
     alternatives: list[str] = Field(default_factory=list)
     role: Literal["weaver", "owner"] = "weaver"
     weaver_id: int | None = None
-    language: str = ""
+    language: str = ""                # recogniser language, stored with the entry
 
 
-class ConfirmRequest(BaseModel):
+class ConfirmRequest(Voiced):
     entry_id: int
     answer: str
 
 
-class AskRequest(BaseModel):
+class AskRequest(Voiced):
     transcript: str
     alternatives: list[str] = Field(default_factory=list)
     role: Literal["weaver", "owner"] = "owner"
     weaver_id: int | None = None
+
+
+def voiced(reply: dict, text_in: Callable[[str], str], req: Voiced) -> dict:
+    """Add `text` (screen language) and `speech` (voice language, numbers as words)."""
+    speech_lang = req.speech_lang or req.lang
+    reply["text"] = text_in(req.lang)
+    reply["speech"] = spoken_text(text_in(speech_lang), speech_lang)
+    return reply
 
 
 def _entry_json(row) -> dict:
@@ -86,41 +99,35 @@ def pick_best(candidates: list[str], **parse_kwargs) -> tuple[str, dict]:
     return parsed[0]
 
 
-def prompt_for(entry, settings: dict, doubt: str | None = None) -> tuple[str, str | None]:
+def statement(entry, lang: str = "mr") -> str:
+    """What the entry says: "माग 7, 42 मीटर." / "मशीन 7 बंद, ताना टूटा."."""
+    loom = entry["loom"]
+    if entry["type"] == "output":
+        return t(lang, "confirm_output", loom=loom, metres=entry["metres"])
+    if entry["type"] == "start":
+        return t(lang, "confirm_start", loom=loom)
+    reason = reason_text(lang, entry["reason"])
+    return (t(lang, "confirm_stop_reason", loom=loom, reason=reason) if reason
+            else t(lang, "confirm_stop", loom=loom))
+
+
+def prompt_for(entry, settings: dict, doubt: str | None = None,
+               lang: str = "mr") -> tuple[str, str | None]:
     """Read-back text for an entry and the field we are asking for (None = yes/no)."""
     loom, metres, is_output = entry["loom"], entry["metres"], entry["type"] == "output"
     loom_ok = loom is not None and 1 <= loom <= settings["loom_count"]
     metres_ok = metres is not None and 1 <= metres <= settings["max_metres_per_entry"]
 
     if loom is not None and not loom_ok:
-        return (f"माग {loom}? शेडमध्ये फक्त {settings['loom_count']} माग आहेत. "
-                "कोणता माग?"), "loom"
+        return t(lang, "loom_out_of_range", loom=loom, count=settings["loom_count"]), "loom"
     if loom is None or doubt == "loom":
-        prefix = f"{metres} मीटर. " if is_output and metres_ok else ""
-        return prefix + "कोणता माग?", "loom"
+        prefix = t(lang, "metres_prefix", metres=metres) + " " if is_output and metres_ok else ""
+        return prefix + t(lang, "ask_loom"), "loom"
     if is_output and metres is not None and not metres_ok:
-        return f"माग {loom}: {metres} मीटर शक्य नाही. किती मीटर?", "metres"
+        return t(lang, "metres_impossible", loom=loom, metres=metres), "metres"
     if is_output and (metres is None or doubt == "metres"):
-        return f"माग {loom}. किती मीटर?", "metres"
-
-    if is_output:
-        return f"माग {loom}, {metres} मीटर. बरोबर?", None
-    if entry["type"] == "start":
-        return f"माग {loom} चालू झाला. बरोबर?", None
-    reason = REASON_TEXT.get(entry["reason"])
-    return (f"माग {loom} बंद, {reason}. बरोबर?" if reason else f"माग {loom} बंद. बरोबर?"), None
-
-
-def spoken(endpoint: Callable) -> Callable:
-    """Add `speech` to an endpoint's reply: its `text` with numbers as Marathi
-    words, so the voice says बेचाळीस and not "forty-two". `text` keeps digits
-    for the screen."""
-    @functools.wraps(endpoint)
-    def wrapper(*args, **kwargs):
-        reply = endpoint(*args, **kwargs)
-        reply["speech"] = spoken_marathi(reply["text"])
-        return reply
-    return wrapper
+        return t(lang, "ask_metres", loom=loom), "metres"
+    return f"{statement(entry, lang)} {t(lang, 'is_it_right')}", None
 
 
 def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> FastAPI:
@@ -153,11 +160,24 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
         if db.get_weaver_by_id(conn, weaver_id) is None:
             raise HTTPException(404, "unknown weaver")
 
-    def entry_reply(entry_id: int, *, understood: bool = True) -> dict:
+    def entry_reply(entry_id: int, req: Voiced, *, understood: bool = True,
+                    done: bool = False, text_in: Callable[[str], str] | None = None) -> dict:
+        """Reply about one entry. By default the text is its read-back /
+        question; `text_in` replaces it (e.g. "saved", "cancelled")."""
         entry = db.get_entry(conn, entry_id)
-        text, field = prompt_for(entry, db.get_settings(conn), doubts.get(entry_id))
-        return {"entry_id": entry_id, "entry": _entry_json(entry), "text": text,
-                "ask_field": field, "done": False, "understood": understood}
+        settings, doubt = db.get_settings(conn), doubts.get(entry_id)
+        _, field = prompt_for(entry, settings, doubt)
+        text_in = text_in or (lambda lang: prompt_for(entry, settings, doubt, lang)[0])
+        reply = {"entry_id": entry_id, "entry": _entry_json(entry),
+                 "ask_field": None if done else field, "done": done, "understood": understood}
+        return voiced(reply, text_in, req)
+
+    def answer_reply(base: dict, p: dict, req) -> dict:
+        now = clock()
+        ask = lambda lang: answer(conn, p, role=req.role, weaver_id=req.weaver_id,
+                                  now=now, lang=lang)
+        reply = {**base, **ask(req.lang)}
+        return voiced(reply, lambda lang: ask(lang)["text"], req)
 
     @app.get("/", include_in_schema=False)
     def index():
@@ -170,7 +190,6 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
                     for w in db.list_weavers(conn)]
 
     @app.post("/api/parse")
-    @spoken
     def parse_entry(req: ParseRequest):
         with lock:
             check_weaver(req.role, req.weaver_id)
@@ -178,10 +197,10 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             base = {"transcript": transcript, "parsed": p, "entry_id": None}
 
             if p["intent"] in QUESTION_INTENTS:
-                a = answer(conn, p, role=req.role, weaver_id=req.weaver_id, now=clock())
-                return {**base, "kind": "answer", **a}
+                return answer_reply({**base, "kind": "answer"}, p, req)
             if p["intent"] not in LOG_INTENTS:
-                return {**base, "kind": "not_understood", "text": TEXT_NOT_UNDERSTOOD}
+                return voiced({**base, "kind": "not_understood"},
+                              lambda lang: t(lang, "not_understood"), req)
 
             entry_id = db.add_entry(
                 conn, type=p["type"], loom=p["loom"],
@@ -189,10 +208,9 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
                 weaver_id=req.weaver_id if req.role == "weaver" else None,
                 transcript=transcript, language=req.language, confidence=p["confidence"],
                 status="pending", created_at=clock())
-            return {**base, "kind": "entry", **entry_reply(entry_id)}
+            return {**base, "kind": "entry", **entry_reply(entry_id, req)}
 
     @app.post("/api/confirm")
-    @spoken
     def confirm(req: ConfirmRequest):
         with lock:
             entry = db.get_entry(conn, req.entry_id)
@@ -218,36 +236,33 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             if changes:
                 db.update_entry(conn, req.entry_id, **changes)
                 doubts.pop(req.entry_id, None)
-                return entry_reply(req.entry_id)
+                return entry_reply(req.entry_id, req)
 
             if p["intent"] == "no":
                 if asking:           # "no" to "which loom?" means: forget this entry
                     db.set_entry_status(conn, req.entry_id, "rejected")
                     doubts.pop(req.entry_id, None)
-                    return {**entry_reply(req.entry_id), "text": TEXT_CANCELLED,
-                            "ask_field": None, "done": True}
+                    return entry_reply(req.entry_id, req, done=True,
+                                       text_in=lambda lang: t(lang, "cancelled"))
                 # Ask only for the field in doubt: metres for output, loom for a stop.
                 doubts[req.entry_id] = "metres" if entry["type"] == "output" else "loom"
-                return entry_reply(req.entry_id)
+                return entry_reply(req.entry_id, req)
 
             if p["intent"] == "yes" and not asking:
                 weaver_id = entry["weaver_id"] or db.weaver_for_loom(conn, entry["loom"])
                 db.update_entry(conn, req.entry_id, status="confirmed", weaver_id=weaver_id)
                 saved = db.get_entry(conn, req.entry_id)
-                text, _ = prompt_for(saved, settings)
-                return {**entry_reply(req.entry_id), "ask_field": None, "done": True,
-                        "text": "जतन केले: " + text.removesuffix(" बरोबर?")}
+                return entry_reply(req.entry_id, req, done=True,
+                                   text_in=lambda lang: f"{t(lang, 'saved')} {statement(saved, lang)}")
 
-            return entry_reply(req.entry_id, understood=False)
+            return entry_reply(req.entry_id, req, understood=False)
 
     @app.post("/api/ask")
-    @spoken
     def ask(req: AskRequest):
         with lock:
             check_weaver(req.role, req.weaver_id)
             transcript, p = pick_best([req.transcript, *req.alternatives], **parse_kwargs())
-            a = answer(conn, p, role=req.role, weaver_id=req.weaver_id, now=clock())
-            return {"transcript": transcript, **a}
+            return answer_reply({"transcript": transcript}, p, req)
 
     @app.get("/api/owner/summary")
     def owner_summary():

@@ -15,16 +15,9 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from app import db
+from app.messages import duration, t
 
 WEEK_DAYS = 7
-
-TEXT_NOT_ALLOWED = "तुम्ही फक्त तुमचा स्वतःचा हिशोब ऐकू शकता."
-TEXT_OWNER_ONLY = "हा प्रश्न फक्त मालकासाठी आहे."
-TEXT_UNKNOWN_WEAVER = "हा विणकर सापडला नाही."
-TEXT_NEED_WEAVER = "कोणाचे? विणकराचे नाव सांगा."
-TEXT_NOT_UNDERSTOOD = "मला प्रश्न समजला नाही. पुन्हा सांगा."
-TEXT_NO_ENTRIES_TODAY = "आज अजून कोणतीही नोंद नाही."
-TEXT_NO_STOPPAGE = "आज कोणताही माग बंद झाला नाही."
 
 
 def _day_start(now: datetime) -> datetime:
@@ -110,14 +103,8 @@ def format_rupees(amount: Decimal) -> str:
     return str(int(amount)) if amount == amount.to_integral_value() else f"{amount:.2f}"
 
 
-def format_minutes(minutes: int) -> str:
-    hours, mins = divmod(minutes, 60)
-    parts = []
-    if hours:
-        parts.append(f"{hours} तास")
-    if mins or not hours:
-        parts.append(f"{mins} {'मिनिट' if mins == 1 else 'मिनिटे'}")
-    return " ".join(parts)
+def format_minutes(minutes: int, lang: str = "mr") -> str:
+    return duration(minutes, lang)
 
 
 # --- answering a parsed question ----------------------------------------
@@ -126,10 +113,19 @@ def _reply(intent: str, text: str, data: dict) -> dict:
     return {"intent": intent, "text": text, "data": data}
 
 
+def _week_reply(intent: str, key: str, weaver, week: dict, lang: str) -> dict:
+    text = t(lang, key, name=weaver["display_name"], metres=week["metres"],
+             rupees=format_rupees(week["pay"]))
+    return _reply(intent, text, {"weaver": weaver["name"], "metres": week["metres"],
+                                 "pay": float(week["pay"]), "rate": float(week["rate"])})
+
+
 def answer(conn: sqlite3.Connection, parsed: dict, *, role: str,
-           weaver_id: int | None = None, now: datetime | None = None) -> dict:
-    """Spoken answer for a parsed question. `role` is "owner" or "weaver";
-    a weaver must pass their own weaver_id."""
+           weaver_id: int | None = None, now: datetime | None = None,
+           lang: str = "mr") -> dict:
+    """Spoken answer for a parsed question, with text in `lang` ("mr" or "hi").
+    `role` is "owner" or "weaver"; a weaver must pass their own weaver_id.
+    `data` is the same in every language."""
     if role not in ("owner", "weaver"):
         raise ValueError(f"unknown role {role!r}")
     now = now or db.now_ist()
@@ -140,52 +136,42 @@ def answer(conn: sqlite3.Connection, parsed: dict, *, role: str,
         # Check permission before revealing even whether the name exists.
         if role == "weaver" and (weaver_id is None or weaver is None
                                  or weaver["id"] != weaver_id):
-            return _reply(intent, TEXT_NOT_ALLOWED, {"error": "not_allowed"})
+            return _reply(intent, t(lang, "not_allowed"), {"error": "not_allowed"})
         if weaver is None:
-            return _reply(intent, TEXT_UNKNOWN_WEAVER, {"error": "unknown_weaver"})
-        week = weaver_week(conn, weaver["id"], now)
-        text = f"{weaver['display_name']}: या आठवड्यात {week['metres']} मीटर"
-        if intent == "weaver_week_pay":
-            text += f", {format_rupees(week['pay'])} रुपये"
-        return _reply(intent, text + ".", {
-            "weaver": weaver["name"], "metres": week["metres"],
-            "pay": float(week["pay"]), "rate": float(week["rate"])})
+            return _reply(intent, t(lang, "unknown_weaver"), {"error": "unknown_weaver"})
+        key = "week_pay" if intent == "weaver_week_pay" else "week_metres"
+        return _week_reply(intent, key, weaver, weaver_week(conn, weaver["id"], now), lang)
 
     if intent in ("my_week_pay", "my_week_metres"):
         # "My" total: only a weaver has one, and only their own is ever read.
         if role == "owner":
-            return _reply(intent, TEXT_NEED_WEAVER, {"error": "need_weaver"})
+            return _reply(intent, t(lang, "need_weaver"), {"error": "need_weaver"})
         weaver = db.get_weaver_by_id(conn, weaver_id) if weaver_id is not None else None
         if weaver is None:
-            return _reply(intent, TEXT_NOT_ALLOWED, {"error": "not_allowed"})
-        week = weaver_week(conn, weaver["id"], now)
-        text = f"{weaver['display_name']}, या आठवड्यात तुमचे {week['metres']} मीटर"
-        if intent == "my_week_pay":
-            text += f", {format_rupees(week['pay'])} रुपये"
-        return _reply(intent, text + ".", {
-            "weaver": weaver["name"], "metres": week["metres"],
-            "pay": float(week["pay"]), "rate": float(week["rate"])})
+            return _reply(intent, t(lang, "not_allowed"), {"error": "not_allowed"})
+        return _week_reply(intent, intent, weaver, weaver_week(conn, weaver["id"], now), lang)
 
     if intent in ("lowest_loom_today", "stoppage_time_today") and role != "owner":
-        return _reply(intent, TEXT_OWNER_ONLY, {"error": "owner_only"})
+        return _reply(intent, t(lang, "owner_only"), {"error": "owner_only"})
 
     if intent == "lowest_loom_today":
         lowest = lowest_loom_today(conn, now)
         if lowest is None:
-            return _reply(intent, TEXT_NO_ENTRIES_TODAY, {"loom": None, "metres": None})
-        return _reply(intent, f"आज सगळ्यात कमी: माग {lowest['loom']}, "
-                              f"{lowest['metres']} मीटर.", lowest)
+            return _reply(intent, t(lang, "no_entries_today"), {"loom": None, "metres": None})
+        return _reply(intent, t(lang, "lowest_loom", **lowest), lowest)
 
     if intent == "stoppage_time_today":
         loom = parsed.get("loom")
         minutes = stoppage_minutes_today(conn, now, loom)
         data = {"loom": loom, "minutes": minutes}
+        took = format_minutes(minutes, lang)
         if loom is not None:
-            text = (f"माग {loom} आज {format_minutes(minutes)} बंद होता." if minutes
-                    else f"माग {loom} आज बंद झाला नाही.")
+            text = (t(lang, "loom_stopped_for", loom=loom, duration=took) if minutes
+                    else t(lang, "loom_not_stopped", loom=loom))
         else:
-            text = (f"आज माग एकूण {format_minutes(minutes)} बंद होते." if minutes
-                    else TEXT_NO_STOPPAGE)
+            text = (t(lang, "shed_stopped_for", duration=took) if minutes
+                    else t(lang, "no_stoppage"))
         return _reply(intent, text, data)
 
-    return _reply(intent or "unknown", TEXT_NOT_UNDERSTOOD, {"error": "not_understood"})
+    return _reply(intent or "unknown", t(lang, "question_not_understood"),
+                  {"error": "not_understood"})

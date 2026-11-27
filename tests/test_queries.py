@@ -19,8 +19,10 @@ from decimal import Decimal
 import pytest
 
 from app import db
+from app.messages import MESSAGES, REASONS
 from app.parser import parse
-from app.queries import answer, lowest_loom_today, stoppage_minutes_today, weaver_week
+from app.queries import (answer, format_minutes, lowest_loom_today, stoppage_minutes_today,
+                         weaver_week)
 
 NOW = datetime(2026, 11, 27, 19, 0)  # Friday
 WEAVERS = ["Ganesh", "Suresh", "Ramesh", "Mahesh"]
@@ -61,10 +63,10 @@ def add_stop(conn, loom, at, *, kind="stop", status="confirmed", reason="other")
                         weaver_id=db.weaver_for_loom(conn, loom), status=status, created_at=at)
 
 
-def ask(conn, intent, *, role="owner", asker=None, weaver_name=None, loom=None):
+def ask(conn, intent, *, role="owner", asker=None, weaver_name=None, loom=None, lang="mr"):
     parsed = {"intent": intent, "weaver_name": weaver_name, "loom": loom}
     weaver_id = wid(conn, asker) if asker else None
-    return answer(conn, parsed, role=role, weaver_id=weaver_id, now=NOW)
+    return answer(conn, parsed, role=role, weaver_id=weaver_id, now=NOW, lang=lang)
 
 
 # --- schema and seed ----------------------------------------------------
@@ -313,6 +315,56 @@ def test_stoppage_whole_hours(empty_shed):
     add_stop(empty_shed, 1, NOW.replace(hour=9))
     add_stop(empty_shed, 1, NOW.replace(hour=11), kind="start")
     assert ask(empty_shed, "stoppage_time_today")["text"] == "आज माग एकूण 2 तास बंद होते."
+
+
+# --- Hindi answers ------------------------------------------------------
+
+def test_every_message_exists_in_both_languages():
+    assert set(MESSAGES["mr"]) == set(MESSAGES["hi"])
+    assert set(REASONS["mr"]) == set(REASONS["hi"])
+
+
+@pytest.mark.parametrize("kwargs,text", [
+    (dict(intent="weaver_week_pay", weaver_name="Ganesh"), "गणेश: इस हफ़्ते 268 मीटर, 670 रुपये."),
+    (dict(intent="weaver_week_metres", weaver_name="Suresh"), "सुरेश: इस हफ़्ते 244 मीटर."),
+    (dict(intent="my_week_pay", role="weaver", asker="Ramesh"),
+     "रमेश, इस हफ़्ते आपके 265 मीटर, 662.50 रुपये."),
+    (dict(intent="my_week_metres", role="weaver", asker="Mahesh"), "महेश, इस हफ़्ते आपके 229 मीटर."),
+    (dict(intent="lowest_loom_today"), "आज सबसे कम: मशीन 7, 35 मीटर."),
+    (dict(intent="stoppage_time_today"), "आज मशीनें कुल 1 घंटा 5 मिनट बंद रहीं."),
+    (dict(intent="stoppage_time_today", loom=7), "मशीन 7 आज 40 मिनट बंद रही."),
+    (dict(intent="stoppage_time_today", loom=5), "मशीन 5 आज बंद नहीं हुई."),
+    (dict(intent="weaver_week_pay", role="weaver", asker="Suresh", weaver_name="Ganesh"),
+     "आप सिर्फ़ अपना हिसाब सुन सकते हैं."),
+    (dict(intent="lowest_loom_today", role="weaver", asker="Ganesh"),
+     "यह सवाल सिर्फ़ मालिक के लिए है."),
+    (dict(intent="my_week_pay"), "किसका? बुनकर का नाम बताइए."),
+    (dict(intent="weaver_week_pay", weaver_name="Vitthal"), "यह बुनकर नहीं मिला."),
+    (dict(intent="unknown"), "सवाल समझ नहीं आया. फिर से बोलिए."),
+])
+def test_hindi_answers(conn, kwargs, text):
+    assert ask(conn, lang="hi", **kwargs)["text"] == text
+
+
+def test_hindi_empty_shed_answers(empty_shed):
+    assert ask(empty_shed, "lowest_loom_today", lang="hi")["text"] == "आज अभी तक कोई एंट्री नहीं हुई."
+    assert ask(empty_shed, "stoppage_time_today", lang="hi")["text"] == "आज कोई मशीन बंद नहीं हुई."
+
+
+@pytest.mark.parametrize("intent,extra", [
+    ("weaver_week_pay", {"weaver_name": "Ganesh"}), ("lowest_loom_today", {}),
+    ("stoppage_time_today", {"loom": 7}),
+])
+def test_language_changes_only_the_text(conn, intent, extra):
+    assert ask(conn, intent, lang="hi", **extra)["data"] == ask(conn, intent, lang="mr", **extra)["data"]
+
+
+@pytest.mark.parametrize("minutes,lang,text", [
+    (65, "hi", "1 घंटा 5 मिनट"), (120, "hi", "2 घंटे"), (40, "hi", "40 मिनट"),
+    (65, "mr", "1 तास 5 मिनिटे"), (1, "mr", "1 मिनिट"),
+])
+def test_format_minutes(minutes, lang, text):
+    assert format_minutes(minutes, lang) == text
 
 
 # --- anything else ------------------------------------------------------

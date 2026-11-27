@@ -30,14 +30,14 @@ def parse(client, transcript, *, role="weaver", weaver="Ganesh", **extra):
     return r.json()
 
 
-def confirm(client, entry_id, answer):
-    r = client.post("/api/confirm", json={"entry_id": entry_id, "answer": answer})
+def confirm(client, entry_id, answer, **extra):
+    r = client.post("/api/confirm", json={"entry_id": entry_id, "answer": answer, **extra})
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def ask(client, transcript, *, role="owner", weaver=None):
-    body = {"transcript": transcript, "role": role}
+def ask(client, transcript, *, role="owner", weaver=None, **extra):
+    body = {"transcript": transcript, "role": role, **extra}
     if weaver:
         body["weaver_id"] = weaver_id(client, weaver)
     r = client.post("/api/ask", json=body)
@@ -243,6 +243,73 @@ def test_no_on_a_start_asks_which_loom(client):
 def test_start_without_loom_asks_which_loom(client):
     got = parse(client, "चालू झाला")
     assert got["ask_field"] == "loom" and got["text"] == "कोणता माग?"
+
+
+# --- Hindi: screen text follows `lang`, speech follows the voice ----------
+
+HI = {"lang": "hi"}
+MARATHI_ONLY = ["माग", "बरोबर", "झाला", "आठवड्यात", "जतन", "कोणता", "किती"]
+
+
+def test_full_flow_in_hindi(client):
+    got = parse(client, "सात नंबर पर बयालीस मीटर", **HI)
+    assert got["text"] == "मशीन 7, 42 मीटर. सही है?"
+    assert got["speech"] == "मशीन सात, बयालीस मीटर. सही है?"
+    done = confirm(client, got["entry_id"], "हां", **HI)
+    assert done["text"] == "दर्ज किया: मशीन 7, 42 मीटर."
+    pay = ask(client, "गणेश के कितने पैसे बने?", **HI)
+    assert pay["text"] == "गणेश: इस हफ़्ते 310 मीटर, 775 रुपये."
+    assert pay["speech"] == "गणेश: इस हफ़्ते तीन सौ दस मीटर, सात सौ पचहत्तर रुपये."
+
+
+@pytest.mark.parametrize("transcript,answers,last_text", [
+    ("42 मीटर", [], "42 मीटर. कौन सी मशीन?"),
+    ("माग पाच", [], "मशीन 5. कितने मीटर?"),
+    ("मशीन नंबर 17 पर 40 मीटर", [], "मशीन 17? शेड में सिर्फ़ 8 मशीनें हैं. कौन सी मशीन?"),
+    ("सात नंबरवर 160 मीटर", [], "मशीन 7: 160 मीटर मुमकिन नहीं. कितने मीटर?"),
+    ("सात नंबर बंद, ताणा तुटला", [], "मशीन 7 बंद, ताना टूटा. सही है?"),
+    ("सात चालू झाला", [], "मशीन 7 चालू हो गई. सही है?"),
+    ("सात नंबरवर आज 42 मीटर", ["नहीं"], "मशीन 7. कितने मीटर?"),
+    ("42 मीटर", ["नहीं"], "रद्द किया."),
+])
+def test_every_read_back_in_hindi(client, transcript, answers, last_text):
+    got = parse(client, transcript, **HI)
+    for a in answers:
+        got = confirm(client, got["entry_id"], a, **HI)
+    assert got["text"] == last_text
+    assert not any(w in got["speech"] for w in MARATHI_ONLY), got["speech"]
+
+
+def test_hindi_not_understood(client):
+    assert parse(client, "आज बारिश हो रही है", **HI)["text"] == "समझ नहीं आया. फिर से बोलिए."
+
+
+def test_marathi_screen_with_a_hindi_voice(client):
+    # Device has only Hindi voices: screen stays Marathi, the voice gets a Hindi sentence.
+    got = parse(client, "सात नंबरवर आज 42 मीटर", lang="mr", speech_lang="hi")
+    assert got["text"] == "माग 7, 42 मीटर. बरोबर?"
+    assert got["speech"] == "मशीन सात, बयालीस मीटर. सही है?"
+    done = confirm(client, got["entry_id"], "हो", lang="mr", speech_lang="hi")
+    assert done["text"] == "जतन केले: माग 7, 42 मीटर."
+    assert done["speech"] == "दर्ज किया: मशीन सात, बयालीस मीटर."
+
+
+def test_hindi_screen_with_a_marathi_voice(client):
+    got = ask(client, "गणेशचे किती पैसे?", lang="hi", speech_lang="mr")
+    assert got["text"] == "गणेश: इस हफ़्ते 268 मीटर, 670 रुपये."
+    assert got["speech"] == "गणेश: या आठवड्यात दोनशे अडुसष्ठ मीटर, सहाशे सत्तर रुपये."
+
+
+def test_speech_language_defaults_to_screen_language(client):
+    got = parse(client, "सात नंबरवर आज 42 मीटर", **HI)
+    assert "बयालीस" in got["speech"]
+    got = parse(client, "सात नंबरवर आज 42 मीटर")
+    assert got["speech"] == "माग सात, बेचाळीस मीटर. बरोबर?"
+
+
+def test_unknown_language_is_rejected(client):
+    r = client.post("/api/parse", json={"transcript": "हो", "role": "owner", "lang": "fr"})
+    assert r.status_code == 422
 
 
 # --- a weaver asking his own weekly total --------------------------------
