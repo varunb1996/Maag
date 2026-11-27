@@ -1,4 +1,4 @@
-// Maag front end: role picker, hold-to-talk, read-back, yes/no, number pad, owner table.
+// Maag front end: role picker, hold- or tap-to-talk, read-back, yes/no, number pad, owner table.
 // Plain JS, no build step. All understanding happens on the server (/api/*).
 "use strict";
 
@@ -14,11 +14,13 @@ const OWNER_EXAMPLES = [
   "आज किती वेळ बंद होते?",
 ];
 const TEXT = {
-  hold: "दाबून ठेवा आणि बोला",
-  holdAnswer: "दाबून ठेवा आणि उत्तर सांगा",
+  hold: "दाबा आणि बोला",
+  holdAnswer: "दाबा आणि उत्तर सांगा",
   holdYesNo: "हो / नाही बोला, किंवा बटण दाबा",
-  holdOwner: "दाबून ठेवा आणि प्रश्न विचारा",
+  holdOwner: "दाबा आणि प्रश्न विचारा",
   listening: "ऐकतोय…",
+  listenHold: "बोला… झाल्यावर बटण सोडा",
+  listenTap: "बोला… थांबल्यावर आपोआप पाठवेल",
   heardNothing: "काहीच ऐकू आले नाही. पुन्हा बोला.",
   notUnderstood: "समजले नाही.",
   offline: "सर्व्हरशी संपर्क झाला नाही. पुन्हा प्रयत्न करा.",
@@ -161,9 +163,42 @@ function speak(text) {
   }
 }
 
-// --- speech recognition: hold to talk ----------------------------------
+// --- speech recognition: hold or tap to talk ---------------------------
+// Hold: listens while pressed, sends on release.
+// Tap (released within TAP_MS): keeps listening and sends after a pause in
+// speech, or on a second tap. Before this, a click stopped listening before
+// a single word was heard ("काहीच ऐकू आले नाही").
 
-let session = null;  // one object per press, so late events from an old press are ignored
+const TAP_MS = 400;        // shorter press than this = a tap
+const PAUSE_MS = 1000;     // tap mode: silence after a finished phrase ends the turn
+const QUIET_MS = 7000;     // tap mode: nothing heard at all -> stop
+const TAP_MAX_MS = 15000;  // tap mode: never listen longer than this
+
+// Recogniser errors that are not "you said nothing": say what is wrong.
+const SR_ERRORS = {
+  "audio-capture": "मायक्रोफोन सापडला नाही. मायक्रोफोन जोडा, किंवा खाली लिहा.",
+  "network": "आवाज ओळखण्यासाठी इंटरनेट लागते. इंटरनेट तपासा, किंवा खाली लिहा.",
+  "language-not-supported": "या ब्राउझरमध्ये ही भाषा ओळखता येत नाही. हिंदी निवडा, किंवा खाली लिहा.",
+};
+
+let session = null;  // one object per turn, so late events from an old turn are ignored
+
+function pressMic() {
+  if (!session) return startListening();
+  if (session.mode === "tap") finishListening();   // second tap: send now
+}
+
+function releaseMic() {
+  if (!session || session.mode !== "hold") return;
+  if (Date.now() - session.pressedAt < TAP_MS) {
+    session.mode = "tap";                           // it was a click: keep listening
+    session.timers.push(setTimeout(finishListening, TAP_MAX_MS));
+    session.timers.push(setTimeout(() => { if (!session?.results) finishListening(); }, QUIET_MS));
+    render();
+  } else {
+    finishListening();                              // end of a hold: send
+  }
+}
 
 function startListening() {
   if (!SR || session || state.busy) return;
@@ -171,23 +206,32 @@ function startListening() {
   const rec = new SR();
   rec.lang = state.lang;
   rec.interimResults = true;
-  rec.continuous = true;      // keep listening while the button is held
+  rec.continuous = true;      // keep listening until we decide the turn is over
   rec.maxAlternatives = 5;
-  const me = { rec, results: null, blocked: false };
+  const me = { rec, mode: "hold", pressedAt: Date.now(), results: null, error: null,
+               timers: [], pauseTimer: null, stopping: false };
   session = me;
 
   rec.onresult = (e) => {
     me.results = Array.from(e.results);
     showLive(me.results.map((r) => r[0].transcript).join(" "), true);
+    if (me.mode === "tap") {
+      clearTimeout(me.pauseTimer);
+      if (me.results[me.results.length - 1].isFinal) {
+        me.pauseTimer = setTimeout(finishListening, PAUSE_MS);
+      }
+    }
   };
-  rec.onerror = (e) => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") me.blocked = true;
-  };
+  rec.onerror = (e) => { me.error = e.error; };
   rec.onend = () => {
     if (session !== me) return;
+    me.timers.forEach(clearTimeout);
+    clearTimeout(me.pauseTimer);
     session = null;
     setListening(false);
-    if (me.blocked) return micBlocked();
+    render();
+    if (me.error === "not-allowed" || me.error === "service-not-allowed") return micBlocked();
+    if (SR_ERRORS[me.error]) return systemError(SR_ERRORS[me.error]);
     const alts = alternatives(me.results);
     if (!alts.length) return fail(TEXT.heardNothing);
     submit(alts);
@@ -196,10 +240,13 @@ function startListening() {
   try { rec.start(); } catch (_) { session = null; return; }
   setListening(true);
   showLive(TEXT.listening, true);
+  render();
 }
 
-function stopListening() {
-  if (session) session.rec.stop();
+function finishListening() {
+  if (!session || session.stopping) return;
+  session.stopping = true;
+  session.rec.stop();
 }
 
 // Build up to 5 whole-utterance alternatives from the recogniser's segments.
@@ -221,6 +268,16 @@ function setListening(on) {
 
 function micBlocked() {
   $("mic-blocked").hidden = false;
+  state.textOn = true;
+  render();
+}
+
+// The device or network failed, not the speaker: explain, offer the text
+// box, and do not count it as a failed try.
+function systemError(text) {
+  showLive("", false);
+  showCard({ kind: "error", text });
+  speak(text);
   state.textOn = true;
   render();
 }
@@ -370,7 +427,8 @@ function render() {
   $("text-toggle").hidden = !SR || state.textOn;
   $("examples").hidden = !owner;
   $("summary").hidden = !owner;
-  $("mic-hint").textContent = owner ? TEXT.holdOwner
+  $("mic-hint").textContent = session ? (session.mode === "tap" ? TEXT.listenTap : TEXT.listenHold)
+    : owner ? TEXT.holdOwner
     : !entry ? TEXT.hold : entry.ask_field ? TEXT.holdAnswer : TEXT.holdYesNo;
 
   // Number pad: after two failed tries, whenever a number is what we need.
@@ -504,16 +562,16 @@ function wire() {
   const mic = $("mic");
   mic.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    mic.setPointerCapture?.(e.pointerId);
-    startListening();
+    try { mic.setPointerCapture(e.pointerId); } catch (_) { /* not every pointer can be captured */ }
+    pressMic();
   });
-  ["pointerup", "pointercancel"].forEach((t) => mic.addEventListener(t, stopListening));
+  ["pointerup", "pointercancel"].forEach((t) => mic.addEventListener(t, releaseMic));
   mic.addEventListener("contextmenu", (e) => e.preventDefault());
   mic.addEventListener("keydown", (e) => {
-    if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); startListening(); }
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); pressMic(); }
   });
   mic.addEventListener("keyup", (e) => {
-    if (e.key === " " || e.key === "Enter") { e.preventDefault(); stopListening(); }
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); releaseMic(); }
   });
 
   $("yes").addEventListener("click", () => submit(["हो"]));
