@@ -1,0 +1,189 @@
+"""Spoken and written numbers 0-100 -> int.
+
+Handles plain digits, Devanagari digits, Marathi number words, Hindi number
+words and English words, as emitted by Chrome's mr-IN / hi-IN / en speech
+recognisers. Marathi and Hindi numbers are irregular, so both are full
+lookup tables rather than tens + units rules.
+
+Anything that is not clearly a whole number in 0..100 returns None. The
+parser relies on this: it would rather ask than guess.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+# Index i -> value i+1.
+_MARATHI = """
+एक दोन तीन चार पाच सहा सात आठ नऊ दहा
+अकरा बारा तेरा चौदा पंधरा सोळा सतरा अठरा एकोणीस वीस
+एकवीस बावीस तेवीस चोवीस पंचवीस सव्वीस सत्तावीस अठ्ठावीस एकोणतीस तीस
+एकतीस बत्तीस तेहेतीस चौतीस पस्तीस छत्तीस सदतीस अडतीस एकोणचाळीस चाळीस
+एक्केचाळीस बेचाळीस त्रेचाळीस चव्वेचाळीस पंचेचाळीस सेहेचाळीस सत्तेचाळीस अठ्ठेचाळीस एकोणपन्नास पन्नास
+एक्कावन्न बावन्न त्रेपन्न चोपन्न पंचावन्न छप्पन्न सत्तावन्न अठ्ठावन्न एकोणसाठ साठ
+एकसष्ठ बासष्ठ त्रेसष्ठ चौसष्ठ पासष्ठ सहासष्ठ सदुसष्ठ अडुसष्ठ एकोणसत्तर सत्तर
+एक्काहत्तर बाहत्तर त्र्याहत्तर चौऱ्याहत्तर पंच्याहत्तर शहात्तर सत्याहत्तर अठ्ठ्याहत्तर एकोणऐंशी ऐंशी
+एक्क्याऐंशी ब्याऐंशी त्र्याऐंशी चौऱ्याऐंशी पंच्याऐंशी शहाऐंशी सत्त्याऐंशी अठ्ठ्याऐंशी एकोणनव्वद नव्वद
+एक्क्याण्णव ब्याण्णव त्र्याण्णव चौऱ्याण्णव पंच्याण्णव शहाण्णव सत्त्याण्णव अठ्ठ्याण्णव नव्याण्णव शंभर
+""".split()
+
+_HINDI = """
+एक दो तीन चार पाँच छह सात आठ नौ दस
+ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस बीस
+इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस
+इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस
+इकतालीस बयालीस तैंतालीस चौवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास
+इक्यावन बावन तिरेपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ साठ
+इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर
+इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उन्यासी अस्सी
+इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे
+इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे सौ
+""".split()
+
+# Other spellings seen in speech-recognition output. Differences that
+# normalisation already absorbs (chandrabindu, nukta, ZWJ) are not listed.
+_VARIANTS = {
+    "शून्य": 0,
+    # Marathi
+    "तेहतीस": 33, "एकेचाळीस": 41, "चौवेचाळीस": 44, "एक्कावन": 51, "त्रेपन": 53,
+    "चोपन": 54, "पंचावन": 55, "अठ्ठावन": 58,
+    # Hindi (बावन, छप्पन, सत्तावन are already Hindi canonical forms)
+    "छः": 6, "छे": 6, "छै": 6, "पन्द्रह": 15, "अट्ठारह": 18, "इकत्तीस": 31,
+    "तेतीस": 33, "उनचालीस": 39, "चवालीस": 44, "छयालीस": 46, "इकावन": 51,
+    "तिरपन": 53, "चौसठ": 64, "सरसठ": 67, "पिचहत्तर": 75, "अठत्तर": 78,
+    "उनासी": 79, "उन्नासी": 79, "इक्यानबे": 91, "बानबे": 92, "तिरानबे": 93,
+    "चौरानबे": 94, "पंचानवे": 95, "छियानबे": 96, "सत्तानबे": 97,
+    "अट्ठानबे": 98, "निन्यानबे": 99,
+}
+
+_EN_UNITS = (
+    "zero one two three four five six seven eight nine ten eleven twelve "
+    "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+).split()
+_EN_TENS = {w: (i + 2) * 10 for i, w in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split())}
+
+_HUNDRED_WORDS = {"hundred", "सौ", "शंभर"}
+_ONE_WORDS = {"one", "एक"}
+
+# Marathi case endings glued onto a number ("सातवर" = on seven).
+# Longest first so "च्या" wins over "च".
+_MARATHI_SUFFIXES = sorted(
+    ["मध्ये", "च्या", "वर", "ला", "चा", "ची", "चे", "ने", "नं", "ही", "त", "च"],
+    key=len, reverse=True,
+)
+
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_ZERO_WIDTH = dict.fromkeys(map(ord, "‌‍"))  # ZWNJ, ZWJ
+_NUKTA = "़"
+_CHANDRABINDU, _ANUSVARA = "ँ", "ं"
+
+
+def normalize(text: str) -> str:
+    """Fold the spelling differences STT output varies on.
+
+    Lowercases, converts Devanagari digits to ASCII, drops nukta and
+    zero-width joiners, and treats chandrabindu as anusvara.
+    """
+    text = unicodedata.normalize("NFD", text.lower())
+    text = text.translate(_ZERO_WIDTH).replace(_NUKTA, "").replace(_CHANDRABINDU, _ANUSVARA)
+    return unicodedata.normalize("NFC", text).translate(_DEVANAGARI_DIGITS)
+
+
+def _build_words() -> dict[str, int]:
+    pairs = [(w, i) for i, w in enumerate(_EN_UNITS)]
+    pairs += list(_EN_TENS.items()) + [("hundred", 100)]
+    pairs += [(w, i) for i, w in enumerate(_MARATHI, start=1)]
+    pairs += [(w, i) for i, w in enumerate(_HINDI, start=1)]
+    pairs += list(_VARIANTS.items())
+    words: dict[str, int] = {}
+    for word, value in pairs:
+        key = normalize(word)
+        if words.get(key, value) != value:
+            raise ValueError(f"{word!r} maps to both {words[key]} and {value}")
+        words[key] = value
+    return words
+
+
+WORDS = _build_words()
+assert len(_MARATHI) == 100 and len(_HINDI) == 100
+
+
+@dataclass(frozen=True)
+class NumberMatch:
+    value: int
+    start: int  # index of first token
+    end: int    # index of last token (inclusive)
+
+
+# Separators: whitespace and punctuation, but a "." only when it is not
+# inside a number (so "42.5" stays one token and is rejected, not split).
+_SEPARATORS = re.compile(r"[\s,;:!?।॥\"'()\[\]{}]+|(?<![0-9])\.|\.(?![0-9])")
+_DIGIT_RUN = re.compile(r"[0-9]+(?:\.[0-9]+)?|[^0-9]+")
+_LATIN_HYPHEN = re.compile(r"(?<=[a-z])-(?=[a-z])")
+
+
+def tokenize(text: str) -> list[str]:
+    """Split a transcript into normalised tokens.
+
+    Digits are split off glued words ("42मीटर" -> "42", "मीटर") and English
+    hyphenated compounds are split ("forty-two" -> "forty", "two").
+    """
+    tokens: list[str] = []
+    for chunk in _SEPARATORS.split(normalize(text)):
+        for piece in _DIGIT_RUN.findall(chunk):
+            tokens.extend(p for p in _LATIN_HYPHEN.split(piece) if p)
+    return tokens
+
+
+def _token_value(token: str) -> int | None:
+    if token.isascii() and token.isdigit():
+        n = int(token)
+        return n if n <= 100 else None
+    if token in WORDS:
+        return WORDS[token]
+    for suffix in _MARATHI_SUFFIXES:
+        if token.endswith(suffix) and token[: -len(suffix)] in WORDS:
+            return WORDS[token[: -len(suffix)]]
+    return None
+
+
+def _match_at(tokens: list[str], i: int) -> NumberMatch | None:
+    """Longest number starting at tokens[i], or None."""
+    tok = tokens[i]
+    nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+    if tok in _ONE_WORDS and nxt in _HUNDRED_WORDS:           # "one hundred", "एक सौ"
+        return NumberMatch(100, i, i + 1)
+    if tok in _EN_TENS and nxt in _EN_UNITS[1:10]:            # "forty two"
+        return NumberMatch(_EN_TENS[tok] + _EN_UNITS.index(nxt), i, i + 1)
+    value = _token_value(tok)
+    return None if value is None else NumberMatch(value, i, i)
+
+
+def find_numbers(text: str) -> list[NumberMatch]:
+    """All numbers in a transcript, with the token span each one covers.
+
+    Token indices refer to tokenize(text).
+    """
+    tokens = tokenize(text)
+    matches: list[NumberMatch] = []
+    i = 0
+    while i < len(tokens):
+        m = _match_at(tokens, i)
+        if m:
+            matches.append(m)
+            i = m.end + 1
+        else:
+            i += 1
+    return matches
+
+
+def to_int(text: str) -> int | None:
+    """The number `text` says, if the whole of `text` is one number in 0..100."""
+    tokens = tokenize(text)
+    if not tokens:
+        return None
+    m = _match_at(tokens, 0)
+    return m.value if m and m.end == len(tokens) - 1 else None
