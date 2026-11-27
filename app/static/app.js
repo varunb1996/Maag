@@ -38,11 +38,24 @@ const state = {
   padOn: false,        // number pad shown (after 2 failed tries)
   pad: { value: "", loom: null },
   textOn: !SR || params.has("text"),
+  digits: store("digits") === "deva" ? "deva" : "latin",  // number script on screen
+  lastCard: null,      // last showCard() arguments, to redraw when the script changes
+  live: { text: "", listening: false },
+  summary: null,       // last /api/owner/summary reply
   lastSpoken: "",
   busy: false,
 };
 
 // --- small helpers -----------------------------------------------------
+
+const DEVANAGARI_DIGITS = "०१२३४५६७८९";
+
+// Show numbers in the chosen script: 42 or ४२. Only the screen changes;
+// what is sent to the server and what is spoken stay the same.
+function num(value) {
+  const s = value === null || value === undefined ? "" : String(value);
+  return state.digits === "deva" ? s.replace(/[0-9]/g, (d) => DEVANAGARI_DIGITS[d]) : s;
+}
 
 function store(key, value) {
   try {
@@ -265,17 +278,20 @@ function fail(text, speech = text) {
 // --- rendering ---------------------------------------------------------
 
 function showLive(text, listening) {
-  $("live").textContent = text || "";
-  $("live").classList.toggle("is-listening", !!listening);
+  state.live = { text: text || "", listening: !!listening };
+  $("live").textContent = num(state.live.text);
+  $("live").classList.toggle("is-listening", state.live.listening);
 }
 
 function tile(label, value, { asked = false, wide = false } = {}) {
   return el("div", { className: `tile${asked ? " is-asked" : ""}${wide ? " tile-wide" : ""}` },
     el("span", { className: "tile-label", textContent: label }),
-    el("span", { className: "tile-value", textContent: value ?? "?" }));
+    el("span", { className: "tile-value", textContent: value === null || value === undefined ? "?" : num(value) }));
 }
 
-function showCard({ kind, text, entry = null, askField = null, yesno }) {
+function showCard(args) {
+  state.lastCard = args;
+  const { kind, text, entry = null, askField = null, yesno } = args;
   const card = $("card");
   card.hidden = false;
   card.className = `result is-${kind}`;
@@ -289,7 +305,7 @@ function showCard({ kind, text, entry = null, askField = null, yesno }) {
       tiles.append(tile("कारण", REASONS[entry.reason] || REASONS.other, { wide: true }));
     }
   }
-  $("card-text").textContent = text;
+  $("card-text").textContent = num(text);
   const showYesNo = yesno ?? (kind === "confirm");
   $("yesno").hidden = !showYesNo;
   $("cancel").hidden = !(state.entry && state.entry.ask_field && kind !== "done");
@@ -302,7 +318,8 @@ function render() {
   $("no-voice").hidden = !!SR;
   $("text-form").hidden = !state.textOn;
   $("text-input").placeholder = owner ? "उदा. गणेशचे या आठवड्याचे किती पैसे?"
-    : "उदा. सात नंबरवर आज 42 मीटर";
+    : num("उदा. सात नंबरवर आज 42 मीटर");
+  $("lang").hidden = !SR;
   $("text-toggle").hidden = !SR || state.textOn;
   $("examples").hidden = !owner;
   $("summary").hidden = !owner;
@@ -315,10 +332,23 @@ function render() {
   if (!$("keypad").hidden) {
     const field = entry ? entry.ask_field : state.pad.loom === null ? "loom" : "metres";
     $("pad-label").textContent = field === "loom" ? TEXT.padLoom : TEXT.padMetres;
-    $("pad-value").textContent = state.pad.value || " ";
+    $("pad-value").textContent = num(state.pad.value) || " ";
   }
   document.querySelectorAll(".lang-btn").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.lang === state.lang)));
+  document.querySelectorAll(".digit-btn").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.digits === state.digits)));
+}
+
+// Redraw every number on screen in the newly chosen script.
+function setDigits(script) {
+  state.digits = script;
+  store("digits", script);
+  if (state.lastCard && !$("card").hidden) showCard(state.lastCard);
+  showLive(state.live.text, state.live.listening);
+  renderSummary();
+  buildPad();
+  render();
 }
 
 // --- number pad --------------------------------------------------------
@@ -328,7 +358,7 @@ function buildPad() {
   $("pad-grid").replaceChildren(...keys.map((k) => el("button", {
     type: "button",
     className: `pad-key${k === "ok" ? " pad-ok" : ""}${k === "del" ? " pad-del" : ""}`,
-    textContent: k === "del" ? "⌫" : k === "ok" ? "✓" : k,
+    textContent: k === "del" ? "⌫" : k === "ok" ? "✓" : num(k),
     ariaLabel: k === "del" ? "खोडा (Delete)" : k === "ok" ? "ठीक (OK)" : k,
     onclick: () => padKey(k),
   })));
@@ -368,19 +398,25 @@ function rupees(n) { return Number.isInteger(n) ? String(n) : n.toFixed(2); }
 
 async function loadSummary() {
   try {
-    const s = await api("/api/owner/summary");
-    $("summary-body").replaceChildren(...s.weavers.map((w) => el("tr", {},
-      el("td", { textContent: w.display_name }),
-      el("td", { textContent: w.metres }),
-      el("td", { textContent: `₹${w.pay_text}` }))));
-    $("summary-foot").replaceChildren(el("tr", {},
-      el("td", { textContent: "एकूण" }),
-      el("td", { textContent: s.total_metres }),
-      el("td", { textContent: `₹${rupees(s.total_pay)}` })));
-    $("summary-rate").textContent = `दर ₹${rupees(s.rate)} प्रति मीटर · Rate per metre`;
+    state.summary = await api("/api/owner/summary");
+    renderSummary();
   } catch (err) {
     console.error(err);
   }
+}
+
+function renderSummary() {
+  const s = state.summary;
+  if (!s) return;
+  $("summary-body").replaceChildren(...s.weavers.map((w) => el("tr", {},
+    el("td", { textContent: w.display_name }),
+    el("td", { textContent: num(w.metres) }),
+    el("td", { textContent: `₹${num(w.pay_text)}` }))));
+  $("summary-foot").replaceChildren(el("tr", {},
+    el("td", { textContent: "एकूण" }),
+    el("td", { textContent: num(s.total_metres) }),
+    el("td", { textContent: `₹${num(rupees(s.total_pay))}` })));
+  $("summary-rate").textContent = `दर ₹${num(rupees(s.rate))} प्रति मीटर · Rate per metre`;
 }
 
 // --- screens -----------------------------------------------------------
@@ -390,7 +426,7 @@ async function showPicker() {
   state.fails = 0; state.padOn = false; resetPad();
   if (window.speechSynthesis) speechSynthesis.cancel();
   $("picker").hidden = false; $("talk").hidden = true;
-  $("back").hidden = true; $("lang").hidden = true; $("who").textContent = "";
+  $("back").hidden = true; $("who").textContent = "";
   try {
     const weavers = await api("/api/weavers");
     $("weaver-cards").replaceChildren(...weavers.map((w) => el("button", {
@@ -406,7 +442,7 @@ async function showPicker() {
 function openTalk(role, weaver = null) {
   state.role = role; state.weaver = weaver;
   $("picker").hidden = true; $("talk").hidden = false;
-  $("back").hidden = false; $("lang").hidden = !SR;
+  $("back").hidden = false;
   $("who").textContent = role === "owner" ? "मालक" : weaver.display_name;
   $("card").hidden = true;
   showLive("", false);
@@ -454,6 +490,8 @@ function wire() {
     store("lang", state.lang);
     render();
   }));
+  document.querySelectorAll(".digit-btn").forEach((b) =>
+    b.addEventListener("click", () => setDigits(b.dataset.digits)));
 
   $("examples").replaceChildren(...OWNER_EXAMPLES.map((q) =>
     el("button", { type: "button", className: "chip", textContent: q, onclick: () => submit([q]) })));

@@ -12,10 +12,6 @@
     <button id="back" class="icon-btn" type="button" aria-label="मागे (Back)" hidden>←</button>
     <div class="brand"><span class="brand-mr">माग</span><span class="brand-en">Maag</span></div>
     <div id="who" class="who"></div>
-    <div id="lang" class="lang" role="group" aria-label="बोलण्याची भाषा (Speech language)" hidden>
-      <button type="button" class="lang-btn" data-lang="mr-IN">मराठी</button>
-      <button type="button" class="lang-btn" data-lang="hi-IN">हिंदी</button>
-    </div>
   </header>
 
   <main>
@@ -33,6 +29,18 @@
 
     <!-- Talk screen, shared by weaver and owner -->
     <section id="talk" class="screen" hidden>
+      <div class="prefs">
+        <div id="lang" class="seg" role="group" aria-label="बोलण्याची भाषा (Speech language)">
+          <span class="seg-label">बोली</span>
+          <button type="button" class="lang-btn" data-lang="mr-IN">मराठी</button>
+          <button type="button" class="lang-btn" data-lang="hi-IN">हिंदी</button>
+        </div>
+        <div id="digits" class="seg" role="group" aria-label="अंक कसे दाखवायचे (Number script)">
+          <span class="seg-label">अंक</span>
+          <button type="button" class="digit-btn" data-digits="latin" lang="en">123</button>
+          <button type="button" class="digit-btn" data-digits="deva">१२३</button>
+        </div>
+      </div>
       <div id="no-voice" class="notice" hidden>
         <strong>Use Chrome for voice</strong>
         <span>आवाजासाठी Chrome वापरा. खाली लिहूनही चालेल.</span>
