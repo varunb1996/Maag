@@ -3,7 +3,9 @@
 "use strict";
 
 const DEMO_CODE = "100001";
-const SCREENS = ["start", "weaver-signin", "owner-signin", "settings", "talk"];
+const SCREENS = ["start", "weaver-signin", "owner-signin", "settings", "talk", "dashboard",
+                 "payslip"];
+const BACK_SCREENS = ["weaver-signin", "owner-signin", "settings", "dashboard", "payslip"];
 const SIGNED_OUT_SCREENS = ["start", "weaver-signin", "owner-signin"];
 
 const MSG = {
@@ -41,7 +43,7 @@ async function call(method, path, body) {
 
 function showScreen(id) {
   SCREENS.forEach((s) => { $(s).hidden = s !== id; });
-  $("back").hidden = !["weaver-signin", "owner-signin", "settings"].includes(id);
+  $("back").hidden = !BACK_SCREENS.includes(id);
   $("logout").hidden = SIGNED_OUT_SCREENS.includes(id);
   window.scrollTo(0, 0);
 }
@@ -327,7 +329,8 @@ function wireAccount() {
   });
   $("logout").addEventListener("click", logout);
   $("back").addEventListener("click", () => {
-    if (!$("settings").hidden) return backToTalk();
+    if (!$("payslip").hidden) return showScreen("dashboard");
+    if (!$("settings").hidden || !$("dashboard").hidden) return backToTalk();
     if (!$("weaver-signin").hidden && !$("pin-step").hidden) return showStep("name-step");
     showStart();
   });

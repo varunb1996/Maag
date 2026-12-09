@@ -274,6 +274,96 @@ main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
 .loom-cell select { min-height: 48px; border: 2px solid var(--line); border-radius: 10px;
                     background: var(--bg); color: var(--text); font: inherit; font-size: 18px; }
 
+/* --- owner dashboard ---------------------------------------------------- */
+:root {
+  --bar: #338ced;        /* single-series bars: blue step 400, 3:1+ on the dark surface */
+  --status-warn: #fbb315;/* reserved status colour: always with ⚠ and a label */
+}
+.period-kind, .dash-tabs { margin-bottom: 12px; }
+.period-kind button, .dash-tabs button { font-size: 17px; }
+.dash-tabs button[aria-selected="true"] { background: var(--text); color: var(--bg); font-weight: 800; }
+.period-kind button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 800; }
+.period-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.period-nav strong { flex: 1; text-align: center; font-size: 20px; }
+.period-nav .icon-btn:disabled { opacity: 0.35; }
+
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.stat-label { font-size: 15px; color: var(--muted); }
+.stat-value { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.stat-warn { box-shadow: inset 0 0 0 2px var(--status-warn); }
+.stat-warn .stat-label::before { content: "⚠ "; }
+
+.dash-table { width: 100%; border-collapse: collapse; font-size: 20px; }
+.dash-table th { text-align: left; font-size: 15px; color: var(--muted); padding: 6px; border-bottom: 2px solid var(--line); }
+.dash-table td { padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.dash-table td:nth-child(2), .dash-table td:nth-child(3), .dash-table th:nth-child(2), .dash-table th:nth-child(3) {
+  text-align: right; font-variant-numeric: tabular-nums; }
+.dash-table td:first-child { font-weight: 700; }
+.dash-table tfoot td { font-weight: 800; border-top: 2px solid var(--text); border-bottom: 0; }
+.dash-table tr.is-inactive, .dash-table tr.is-zero { color: var(--muted); }
+
+.bar-list { display: flex; flex-direction: column; gap: 2px; }
+.bar-item { border-radius: 10px; }
+.bar-item[open] { background: var(--surface); }
+/* Label and value on the first line, the bar full width underneath. */
+.bar-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "label value" "track track" "warn warn";
+           align-items: center; gap: 4px 10px; min-height: 48px; padding: 6px 8px; cursor: pointer; list-style: none; }
+.bar-row .bar-label { grid-area: label; }
+.bar-row .bar-value { grid-area: value; }
+.bar-row .bar-track { grid-area: track; }
+.bar-row::-webkit-details-marker { display: none; }
+.no-details .bar-row { cursor: default; }
+.bar-label { font-weight: 700; font-size: 18px; }
+.bar-label small { font-weight: 400; color: var(--muted); font-size: 15px; }
+.bar-track { height: 14px; }
+.bar-fill { display: block; height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; }   /* rounded data end, square baseline */
+.bar-value { font-variant-numeric: tabular-nums; font-size: 17px; text-align: right; white-space: nowrap; }
+.bar-row .status-warn { grid-area: warn; justify-self: start; }
+.status-warn { color: var(--status-warn); font-weight: 800; }
+.bar-days { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 8px 10px; font-size: 15px; color: var(--muted);
+            font-variant-numeric: tabular-nums; }
+
+.entry-filters { margin-bottom: 6px; }
+.entry-filters select { min-height: 48px; border: 2px solid var(--line); border-radius: 10px;
+                        background: var(--surface); color: var(--text); font: inherit; font-size: 17px; }
+.entry-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: var(--muted); }
+.entry-row { border: 2px solid var(--line); border-radius: 14px; background: var(--surface); }
+.entry-row.is-inactive .entry-head { opacity: 0.6; text-decoration: line-through; }
+.entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%;
+              min-height: 56px; padding: 10px 12px; border: 0; background: none; text-align: left; }
+.entry-when { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.entry-what { font-size: 19px; }
+.entry-who { font-size: 16px; }
+.badge { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.badge-warn { border-color: var(--status-warn); color: var(--status-warn); }
+.badge-info { border-color: var(--bar); color: #8cc3ff; }
+.entry-editor { padding: 0 12px 14px; }
+.entry-editor input, .entry-editor select { min-height: 48px; font-size: 18px; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.editor-actions .btn-primary { min-height: 52px; font-size: 20px; padding: 0 16px; }
+.btn-danger { border-color: var(--no); color: #ff8a80; }
+.history { font-size: 15px; color: var(--muted); }
+.history p { margin: 4px 0 0; }
+
+.slip { padding: 16px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.slip-shed { margin: 0; color: var(--muted); }
+.slip .title { margin: 4px 0 8px; }
+.slip-who { margin: 0 0 12px; font-size: 20px; }
+.slip-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.slip-actions .btn { min-height: 64px; font-size: 19px; }
+
+@media print {
+  body { background: #fff; color: #000; }
+  header.bar, .slip-actions, #voice-note, .screen:not(#payslip) { display: none !important; }
+  .slip { border: 1px solid #000; background: #fff; }
+  .slip-shed, .en, .rate { color: #333; }
+  .dash-table th { color: #333; border-color: #000; }
+  .dash-table td { border-color: #999; }
+  .dash-table tfoot td { border-color: #000; }
+  .dash-table tr.is-zero { color: #555; }
+}
+
 /* One small grey line, only when no Marathi/Hindi voice exists. */
 .voice-note { margin: 32px 0 0; font-size: 14px; line-height: 1.5; color: #9a9a9a; text-align: center; }
 .voice-test { margin-left: 6px; padding: 4px 6px; border: 0; background: none;

@@ -148,6 +148,86 @@
       <div id="loom-list" class="loom-grid"></div>
     </section>
 
+    <!-- Owner: dashboard for any period -->
+    <section id="dashboard" class="screen" hidden>
+      <h1 class="title">हिशोब <span class="en">Dashboard</span></h1>
+      <div class="seg period-kind" role="group" aria-label="काळ (Period)">
+        <button type="button" data-kind="last7">७ दिवस <span class="en">7 days</span></button>
+        <button type="button" data-kind="week">आठवडा <span class="en">Week</span></button>
+        <button type="button" data-kind="month">महिना <span class="en">Month</span></button>
+      </div>
+      <div class="period-nav">
+        <button id="period-prev" type="button" class="icon-btn" aria-label="मागील (Earlier)">◀</button>
+        <strong id="period-label" aria-live="polite"></strong>
+        <button id="period-next" type="button" class="icon-btn" aria-label="पुढील (Later)">▶</button>
+      </div>
+      <div class="seg dash-tabs" role="tablist" aria-label="विभाग (Section)">
+        <button type="button" role="tab" data-tab="pay">पगार <span class="en">Pay</span></button>
+        <button type="button" role="tab" data-tab="looms">माग <span class="en">Looms</span></button>
+        <button type="button" role="tab" data-tab="stops">बंद <span class="en">Stops</span></button>
+        <button type="button" role="tab" data-tab="entries">नोंदी <span class="en">Entries</span></button>
+      </div>
+
+      <div id="tab-pay" class="dash-panel" role="tabpanel">
+        <div id="pay-tiles" class="stat-tiles"></div>
+        <table class="dash-table">
+          <thead><tr><th scope="col">विणकर</th><th scope="col">मीटर</th><th scope="col">रुपये</th>
+            <th scope="col"><span class="sr-only">पावती (Payslip)</span></th></tr></thead>
+          <tbody id="pay-body"></tbody>
+        </table>
+      </div>
+
+      <div id="tab-looms" class="dash-panel" role="tabpanel" hidden>
+        <p class="hint">प्रत्येक मागावर किती मीटर. <span class="en">Metres per loom. Tap a loom for
+          each day.</span> <span class="status-warn">⚠ मागे</span> <span class="en">= below 90% of the
+          shed's typical loom.</span></p>
+        <div id="loom-bars" class="bar-list"></div>
+      </div>
+
+      <div id="tab-stops" class="dash-panel" role="tabpanel" hidden>
+        <div id="stop-tiles" class="stat-tiles"></div>
+        <h2 class="sub">कारणानुसार <span class="en">By reason</span></h2>
+        <div id="stop-reasons" class="bar-list"></div>
+        <h2 class="sub">मागानुसार <span class="en">By loom</span></h2>
+        <div id="stop-looms" class="bar-list"></div>
+      </div>
+
+      <div id="tab-entries" class="dash-panel" role="tabpanel" hidden>
+        <div class="form-row entry-filters">
+          <label>विणकर <span class="en">Weaver</span><select id="filter-weaver"></select></label>
+          <label>माग <span class="en">Loom</span><select id="filter-loom"></select></label>
+          <label>प्रकार <span class="en">Kind</span>
+            <select id="filter-type">
+              <option value="">सर्व · All</option><option value="output">मीटर · Metres</option>
+              <option value="stop">बंद · Stopped</option><option value="start">चालू · Running</option>
+            </select></label>
+        </div>
+        <p class="hint">नोंद दुरुस्त करण्यासाठी तिच्यावर टॅप करा. मूळ नोंद जपून ठेवली जाते.
+          <span class="en">Tap an entry to correct it; the original is kept.</span></p>
+        <div id="entry-list" class="rows"></div>
+      </div>
+    </section>
+
+    <!-- Owner: one weaver's payslip, printable -->
+    <section id="payslip" class="screen" hidden>
+      <div class="slip">
+        <p id="slip-shed" class="slip-shed"></p>
+        <h1 class="title">पगार पावती <span class="en">Payslip</span></h1>
+        <p class="slip-who"><strong id="slip-name"></strong> · <span id="slip-period"></span></p>
+        <table class="dash-table slip-table">
+          <thead><tr><th scope="col">दिवस <span class="en">Day</span></th>
+            <th scope="col">मीटर</th><th scope="col">रुपये</th></tr></thead>
+          <tbody id="slip-body"></tbody>
+          <tfoot id="slip-foot"></tfoot>
+        </table>
+        <p id="slip-rate" class="rate"></p>
+      </div>
+      <div class="slip-actions">
+        <button id="slip-speak" type="button" class="btn btn-send">🔊 ऐका · Read aloud</button>
+        <button id="slip-print" type="button" class="btn btn-send">🖨 छापा · Print</button>
+      </div>
+    </section>
+
     <!-- Talk screen, shared by weaver and owner -->
     <section id="talk" class="screen" hidden>
       <p id="shed-line" class="shed-line"></p>
@@ -211,6 +291,10 @@
       <button id="text-toggle" type="button" class="btn-link small">⌨ लिहून सांगा · Type instead</button>
 
       <div id="examples" class="examples" hidden></div>
+      <button id="open-dashboard" type="button" class="card card-owner card-wide" hidden>
+        <span class="card-name">📊 हिशोब</span>
+        <span class="card-sub">Dashboard · payslips, looms, stoppages, corrections</span>
+      </button>
       <button id="open-settings" type="button" class="btn-link" hidden>⚙ सेटिंग्ज · Shed settings, weavers and looms</button>
 
       <section id="summary" class="summary" hidden>
@@ -233,5 +317,6 @@
 
   <script src="/static/app.js"></script>
   <script src="/static/account.js"></script>
+  <script src="/static/dashboard.js"></script>
 </body>
 </html>

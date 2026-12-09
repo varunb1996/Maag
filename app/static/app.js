@@ -570,6 +570,7 @@ function render() {
       + (state.me.shed.is_demo ? " · डेमो · Demo" : "");
   }
   $("open-settings").hidden = !owner;
+  $("open-dashboard").hidden = !owner;
   $("yes").replaceChildren(s.yes, " ", el("span", { className: "en", textContent: "Yes" }));
   $("no").replaceChildren(s.no, " ", el("span", { className: "en", textContent: "No" }));
   $("cancel").textContent = s.cancel;
