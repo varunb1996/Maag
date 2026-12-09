@@ -1,46 +1,48 @@
-"""End-to-end API tests with FastAPI's TestClient, on a fresh in-memory DB."""
+"""End-to-end API tests with FastAPI's TestClient, on a fresh in-memory DB.
+
+Every request is made by a signed-in person in the demo shed (see sessions.py):
+`parse(client, ..., weaver="Suresh")` is Suresh speaking on his own phone.
+"""
 
 import re
 from datetime import datetime, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.sessions import Shed
 
 RATE = 2.5
 
 
 @pytest.fixture
 def client():
-    with TestClient(create_app(db_path=":memory:")) as c:
-        yield c
+    return Shed(create_app(db_path=":memory:"))
 
 
 def weaver_id(client, name):
-    return next(w["id"] for w in client.get("/api/weavers").json() if w["name"] == name)
+    return client.weaver_id(name)
 
 
 def parse(client, transcript, *, role="weaver", weaver="Ganesh", **extra):
-    body = {"transcript": transcript, "role": role, **extra}
-    if weaver:
-        body["weaver_id"] = weaver_id(client, weaver)
-    r = client.post("/api/parse", json=body)
+    session = client.as_role(role, weaver)
+    r = session.post("/api/parse", json={"transcript": transcript, **extra})
     assert r.status_code == 200, r.text
-    return r.json()
+    got = r.json()
+    if got.get("entry_id"):
+        client.entry_session[got["entry_id"]] = session
+    return got
 
 
 def confirm(client, entry_id, answer, **extra):
-    r = client.post("/api/confirm", json={"entry_id": entry_id, "answer": answer, **extra})
+    session = client.entry_session.get(entry_id) or client.last
+    r = session.post("/api/confirm", json={"entry_id": entry_id, "answer": answer, **extra})
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def ask(client, transcript, *, role="owner", weaver=None, **extra):
-    body = {"transcript": transcript, "role": role, **extra}
-    if weaver:
-        body["weaver_id"] = weaver_id(client, weaver)
-    r = client.post("/api/ask", json=body)
+    r = client.as_role(role, weaver).post("/api/ask", json={"transcript": transcript, **extra})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -193,8 +195,7 @@ class Clock:
 @pytest.fixture
 def timed():
     clock = Clock(datetime(2026, 11, 27, 15, 0))  # seed: loom 7 already stopped 40 min today
-    with TestClient(create_app(db_path=":memory:", clock=clock)) as c:
-        yield c, clock
+    yield Shed(create_app(db_path=":memory:", clock=clock)), clock
 
 
 LOOM7_TIME_Q = "सात नंबर आज किती वेळ बंद होता?"
@@ -372,12 +373,10 @@ def test_owner_question_on_ask(client):
     assert ask(client, "आज सगळ्यात कमी कोणत्या मागावर?")["intent"] == "lowest_loom_today"
 
 
-def test_weaver_role_needs_a_weaver(client):
-    r = client.post("/api/parse", json={"transcript": "सात नंबरवर 42 मीटर", "role": "weaver"})
-    assert r.status_code == 400
-    r = client.post("/api/parse", json={"transcript": "सात नंबरवर 42 मीटर", "role": "weaver",
-                                        "weaver_id": 999})
-    assert r.status_code == 404
+def test_signed_out_requests_are_refused(client):
+    anon = client.anonymous()
+    assert anon.post("/api/parse", json={"transcript": "सात नंबरवर 42 मीटर"}).status_code == 401
+    assert anon.post("/api/ask", json={"transcript": GANESH_PAY_Q}).status_code == 401
 
 
 def test_owner_can_log_for_a_loom(client):

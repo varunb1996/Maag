@@ -1,4 +1,9 @@
-"""FastAPI app: the voice bookkeeping flow over HTTP, plus the static front end.
+"""FastAPI app: sign-in, the voice bookkeeping flow, owner management, and the page.
+
+Sign-in (identity always comes from the session cookie, never the request body):
+  POST /api/auth/register   new shed + owner          POST /api/auth/owner   phone + password
+  POST /api/auth/weaver     shed code + name + PIN    POST /api/auth/demo    try the demo shed
+  POST /api/auth/logout     GET /api/me               GET /api/sheds/{code}/weavers
 
 Flow for an entry:
   POST /api/parse    "सात नंबरवर आज 42 मीटर" -> pending entry, "माग 7, 42 मीटर. बरोबर?"
@@ -7,7 +12,10 @@ Flow for an entry:
                      a number / correction -> updates that field and reads back again
 Questions:
   POST /api/ask      "गणेशचे या आठवड्याचे किती पैसे?" -> spoken answer
-  GET  /api/owner/summary -> weekly metres and wages per weaver
+Owner:
+  GET  /api/owner/summary       weekly metres and wages per weaver
+  GET/PUT /api/owner/settings   rate, looms, limit, shed name and code
+  GET/POST /api/owner/weavers, PATCH /api/owner/weavers/{id}, PUT /api/owner/looms/{n}
 
 Languages: every reply has `text` in `lang` (what the screen shows) and
 `speech` in `speech_lang` (the language of the voice that will read it,
@@ -18,16 +26,19 @@ sentence, never a Marathi one.
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import db
+from app import auth, db
 from app.messages import reason_text, t
 from app.numbers import find_numbers, spoken_text
 from app.parser import parse
@@ -40,7 +51,10 @@ QUESTION_INTENTS = {"weaver_week_pay", "weaver_week_metres", "my_week_pay", "my_
                     "lowest_loom_today", "stoppage_time_today"}
 
 Lang = Literal["mr", "hi"]
+Pin = Field(pattern=r"^\d{4}$")
 
+
+# --- request bodies -----------------------------------------------------
 
 class Voiced(BaseModel):
     lang: Lang = "mr"                 # screen text
@@ -50,8 +64,6 @@ class Voiced(BaseModel):
 class ParseRequest(Voiced):
     transcript: str
     alternatives: list[str] = Field(default_factory=list)
-    role: Literal["weaver", "owner"] = "weaver"
-    weaver_id: int | None = None
     language: str = ""                # recogniser language, stored with the entry
 
 
@@ -63,9 +75,72 @@ class ConfirmRequest(Voiced):
 class AskRequest(Voiced):
     transcript: str
     alternatives: list[str] = Field(default_factory=list)
-    role: Literal["weaver", "owner"] = "owner"
+
+
+class RegisterRequest(BaseModel):
+    shed_name: str = Field(min_length=1, max_length=80)
+    owner_name: str = Field(min_length=1, max_length=80)
+    phone: str = Field(pattern=r"^\d{10}$")
+    password: str = Field(min_length=6, max_length=128)
+    loom_count: int = Field(ge=1, le=500)
+    piece_rate_per_metre: float = Field(gt=0, le=1000)
+    max_metres_per_entry: int = Field(default=150, ge=1, le=10_000)
+
+
+class OwnerLogin(BaseModel):
+    phone: str
+    password: str
+
+
+class WeaverLogin(BaseModel):
+    shed_code: str
+    weaver_id: int
+    pin: str
+
+
+class DemoLogin(BaseModel):
+    role: Literal["owner", "weaver"]
+    weaver: str | None = None
+
+
+class SettingsUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    piece_rate_per_metre: float | None = Field(default=None, gt=0, le=1000)
+    loom_count: int | None = Field(default=None, ge=1, le=500)
+    max_metres_per_entry: int | None = Field(default=None, ge=1, le=10_000)
+
+
+class NewWeaver(BaseModel):
+    display_name: str = Field(min_length=1, max_length=60)
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    language_group: Literal["mr", "mr+hi", "mr+en", "hi"] = "mr"
+    pin: str = Pin
+
+
+class WeaverUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=60)
+    language_group: Literal["mr", "mr+hi", "mr+en", "hi"] | None = None
+    pin: str | None = Field(default=None, pattern=r"^\d{4}$")
+    active: bool | None = None
+
+
+class LoomAssign(BaseModel):
     weaver_id: int | None = None
 
+
+@dataclass(frozen=True)
+class Session:
+    token_hash: str
+    shed_id: int
+    role: str          # "owner" or "weaver"
+    user_id: int
+
+    @property
+    def weaver_id(self) -> int | None:
+        return self.user_id if self.role == "weaver" else None
+
+
+# --- read-back text -----------------------------------------------------
 
 def voiced(reply: dict, text_in: Callable[[str], str], req: Voiced) -> dict:
     """Add `text` (screen language) and `speech` (voice language, numbers as words)."""
@@ -130,14 +205,16 @@ def prompt_for(entry, settings: dict, doubt: str | None = None,
     return f"{statement(entry, lang)} {t(lang, 'is_it_right')}", None
 
 
-def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> FastAPI:
+# --- the app ------------------------------------------------------------
+
+def create_app(db_path: str | None = None, clock: Callable[[], datetime] = db.now_ist) -> FastAPI:
     db_path = db_path or os.environ.get("MAAG_DB", "data/maag.db")
     if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = db.connect(db_path)
-    db.init_db(conn)
+    db.init_db(conn, now=clock())
     db.seed(conn, now=clock())
-    lock = threading.Lock()   # one SQLite connection shared across request threads
+    lock = threading.RLock()     # one SQLite connection shared across request threads
     doubts: dict[int, str] = {}  # pending entry id -> field the weaver said was wrong
 
     app = FastAPI(title="Maag", description="Voice bookkeeping for powerloom sheds")
@@ -153,39 +230,172 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             response.headers["Cache-Control"] = "no-cache"
         return response
 
-    def parse_kwargs() -> dict:
-        s = db.get_settings(conn)
+    # --- sessions ---------------------------------------------------------
+
+    def current(request: Request) -> Session:
+        token = request.cookies.get(auth.COOKIE)
+        with lock:
+            row = db.get_session(conn, auth.token_hash(token)) if token else None
+            if row is None or datetime.fromisoformat(row["expires_at"]) <= clock():
+                raise HTTPException(401, "not signed in")
+            return Session(row["token_hash"], row["shed_id"], row["role"], row["user_id"])
+
+    def owner_only(session: Session = Depends(current)) -> Session:
+        if session.role != "owner":
+            raise HTTPException(403, "owners only")
+        return session
+
+    def start_session(request: Request, response: Response, *, shed_id: int, role: str,
+                      user_id: int) -> dict:
+        token = auth.new_token()
+        now = clock()
+        length = auth.SESSION_LENGTH[role]
+        db.create_session(conn, token_hash=auth.token_hash(token), shed_id=shed_id, role=role,
+                          user_id=user_id, created_at=now, expires_at=now + length)
+        response.set_cookie(auth.COOKIE, token, max_age=int(length.total_seconds()),
+                            httponly=True, samesite="lax", path="/",
+                            secure=request.url.scheme == "https")
+        return me_payload(Session("", shed_id, role, user_id))
+
+    def me_payload(session: Session) -> dict:
+        shed = db.get_shed(conn, session.shed_id)
+        if session.role == "owner":
+            owner = db.get_owner(conn, session.user_id)
+            user = {"id": owner["id"], "name": owner["name"], "display_name": owner["name"]}
+        else:
+            w = db.get_weaver_by_id(conn, session.user_id)
+            user = {"id": w["id"], "name": w["name"], "display_name": w["display_name"]}
+        return {"role": session.role, "user": user, "shed": {
+            "id": shed["id"], "name": shed["name"], "code": shed["code"],
+            "is_demo": bool(shed["is_demo"]), **db.get_settings(conn, shed["id"])}}
+
+    def check_secret(table: str, row: sqlite3.Row, secret: str, verified: str | None) -> None:
+        """Raise 429 while locked, 401 on a wrong secret (counting it); reset on success."""
+        now = clock()
+        failed = row["failed_logins"]
+        if row["locked_until"]:
+            if now < datetime.fromisoformat(row["locked_until"]):
+                raise HTTPException(429, "too many attempts, try again in a few minutes")
+            failed = 0   # the lock has run out: start counting again
+        if auth.verify_secret(secret, verified):
+            db.set_login_state(conn, table, row["id"], failed_logins=0, locked_until=None)
+            return
+        failed += 1
+        locked = db.ts(now + auth.LOCK_FOR) if failed >= auth.MAX_FAILURES else None
+        db.set_login_state(conn, table, row["id"], failed_logins=failed, locked_until=locked)
+        raise HTTPException(401, "wrong phone number or password" if table == "owners"
+                            else "wrong PIN")
+
+    # --- sign-in endpoints --------------------------------------------------
+
+    @app.post("/api/auth/register")
+    def register(body: RegisterRequest, request: Request, response: Response):
+        with lock:
+            if db.get_owner_by_phone(conn, body.phone):
+                raise HTTPException(409, "this phone number already has a shed")
+            shed_id = db.create_shed(conn, name=body.shed_name, loom_count=body.loom_count,
+                                     piece_rate_per_metre=body.piece_rate_per_metre,
+                                     max_metres_per_entry=body.max_metres_per_entry,
+                                     now=clock())
+            owner_id = db.create_owner(conn, shed_id=shed_id, name=body.owner_name,
+                                       phone=body.phone,
+                                       password_hash=auth.hash_secret(body.password), now=clock())
+            conn.commit()
+            return start_session(request, response, shed_id=shed_id, role="owner",
+                                 user_id=owner_id)
+
+    @app.post("/api/auth/owner")
+    def owner_login(body: OwnerLogin, request: Request, response: Response):
+        with lock:
+            owner = db.get_owner_by_phone(conn, body.phone)
+            if owner is None:
+                auth.verify_secret(body.password, auth.demo_pin_hash("timing"))  # same delay
+                raise HTTPException(401, "wrong phone number or password")
+            check_secret("owners", owner, body.password, owner["password_hash"])
+            return start_session(request, response, shed_id=owner["shed_id"], role="owner",
+                                 user_id=owner["id"])
+
+    @app.post("/api/auth/weaver")
+    def weaver_login(body: WeaverLogin, request: Request, response: Response):
+        with lock:
+            shed = db.get_shed_by_code(conn, body.shed_code)
+            weaver = db.get_weaver_by_id(conn, body.weaver_id)
+            if (shed is None or weaver is None or weaver["shed_id"] != shed["id"]
+                    or not weaver["active"]):
+                raise HTTPException(401, "wrong PIN")
+            check_secret("weavers", weaver, body.pin, weaver["pin_hash"])
+            return start_session(request, response, shed_id=shed["id"], role="weaver",
+                                 user_id=weaver["id"])
+
+    @app.post("/api/auth/demo")
+    def demo_login(body: DemoLogin, request: Request, response: Response):
+        with lock:
+            shed_id = db.demo_shed_id(conn)
+            if shed_id is None:
+                raise HTTPException(404, "no demo shed")
+            if body.role == "owner":
+                user_id = db.demo_owner(conn, shed_id)["id"]
+            else:
+                weaver = db.get_weaver(conn, shed_id, body.weaver or "")
+                if weaver is None or not weaver["active"]:
+                    raise HTTPException(404, "no such weaver in the demo shed")
+                user_id = weaver["id"]
+            return start_session(request, response, shed_id=shed_id, role=body.role,
+                                 user_id=user_id)
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response):
+        token = request.cookies.get(auth.COOKIE)
+        with lock:
+            if token:
+                db.delete_session(conn, auth.token_hash(token))
+        response.delete_cookie(auth.COOKIE, path="/")
+        return {"ok": True}
+
+    @app.get("/api/me")
+    def me(session: Session = Depends(current)):
+        with lock:
+            return me_payload(session)
+
+    @app.get("/api/sheds/{code}/weavers")
+    def shed_weavers(code: str):
+        """Names for the weaver sign-in screen. Only active weavers, only names."""
+        with lock:
+            shed = db.get_shed_by_code(conn, code)
+            if shed is None:
+                raise HTTPException(404, "no shed with this code")
+            return [{"id": w["id"], "display_name": w["display_name"]}
+                    for w in db.list_weavers(conn, shed["id"], active_only=True)]
+
+    # --- the voice flow -----------------------------------------------------
+
+    def parse_kwargs(shed_id: int) -> dict:
+        s = db.get_settings(conn, shed_id)
         weavers = {}
-        for w in db.list_weavers(conn):
+        for w in db.list_weavers(conn, shed_id):
             weavers[w["display_name"]] = w["name"]
             weavers[w["name"].lower()] = w["name"]
         return {"loom_count": s["loom_count"], "max_metres": s["max_metres_per_entry"],
                 "weavers": weavers}
-
-    def check_weaver(role: str, weaver_id: int | None) -> None:
-        if role != "weaver":
-            return
-        if weaver_id is None:
-            raise HTTPException(400, "weaver_id is required for role 'weaver'")
-        if db.get_weaver_by_id(conn, weaver_id) is None:
-            raise HTTPException(404, "unknown weaver")
 
     def entry_reply(entry_id: int, req: Voiced, *, understood: bool = True,
                     done: bool = False, text_in: Callable[[str], str] | None = None) -> dict:
         """Reply about one entry. By default the text is its read-back /
         question; `text_in` replaces it (e.g. "saved", "cancelled")."""
         entry = db.get_entry(conn, entry_id)
-        settings, doubt = db.get_settings(conn), doubts.get(entry_id)
+        settings, doubt = db.get_settings(conn, entry["shed_id"]), doubts.get(entry_id)
         _, field = prompt_for(entry, settings, doubt)
         text_in = text_in or (lambda lang: prompt_for(entry, settings, doubt, lang)[0])
         reply = {"entry_id": entry_id, "entry": _entry_json(entry),
                  "ask_field": None if done else field, "done": done, "understood": understood}
         return voiced(reply, text_in, req)
 
-    def answer_reply(base: dict, p: dict, req) -> dict:
+    def answer_reply(base: dict, p: dict, req: Voiced, session: Session) -> dict:
         now = clock()
-        ask = lambda lang: answer(conn, p, role=req.role, weaver_id=req.weaver_id,
-                                  now=now, lang=lang)
+
+        def ask(lang):
+            return answer(conn, p, shed_id=session.shed_id, role=session.role,
+                          weaver_id=session.weaver_id, now=now, lang=lang)
         reply = {**base, **ask(req.lang)}
         return voiced(reply, lambda lang: ask(lang)["text"], req)
 
@@ -193,45 +403,40 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
     def index():
         return FileResponse(STATIC / "index.html")
 
-    @app.get("/api/weavers")
-    def weavers():
-        with lock:
-            return [{"id": w["id"], "name": w["name"], "display_name": w["display_name"]}
-                    for w in db.list_weavers(conn)]
-
     @app.post("/api/parse")
-    def parse_entry(req: ParseRequest):
+    def parse_entry(req: ParseRequest, session: Session = Depends(current)):
         with lock:
-            check_weaver(req.role, req.weaver_id)
-            transcript, p = pick_best([req.transcript, *req.alternatives], **parse_kwargs())
+            transcript, p = pick_best([req.transcript, *req.alternatives],
+                                      **parse_kwargs(session.shed_id))
             base = {"transcript": transcript, "parsed": p, "entry_id": None}
 
             if p["intent"] in QUESTION_INTENTS:
-                return answer_reply({**base, "kind": "answer"}, p, req)
+                return answer_reply({**base, "kind": "answer"}, p, req, session)
             if p["intent"] not in LOG_INTENTS:
                 return voiced({**base, "kind": "not_understood"},
                               lambda lang: t(lang, "not_understood"), req)
 
             entry_id = db.add_entry(
-                conn, type=p["type"], loom=p["loom"],
+                conn, shed_id=session.shed_id, type=p["type"], loom=p["loom"],
                 metres=p["metres"] if p["type"] == "output" else None, reason=p["reason"],
-                weaver_id=req.weaver_id if req.role == "weaver" else None,
-                transcript=transcript, language=req.language, confidence=p["confidence"],
-                status="pending", created_at=clock())
+                weaver_id=session.weaver_id, transcript=transcript, language=req.language,
+                confidence=p["confidence"], status="pending", created_at=clock())
             return {**base, "kind": "entry", **entry_reply(entry_id, req)}
 
     @app.post("/api/confirm")
-    def confirm(req: ConfirmRequest):
+    def confirm(req: ConfirmRequest, session: Session = Depends(current)):
         with lock:
             entry = db.get_entry(conn, req.entry_id)
-            if entry is None:
+            # Another shed's entry, or (for a weaver) someone else's: as if it didn't exist.
+            if (entry is None or entry["shed_id"] != session.shed_id
+                    or (session.role == "weaver" and entry["weaver_id"] != session.user_id)):
                 raise HTTPException(404, "unknown entry")
             if entry["status"] != "pending":
                 raise HTTPException(409, f"entry is already {entry['status']}")
 
-            settings = db.get_settings(conn)
+            settings = db.get_settings(conn, session.shed_id)
             _, asking = prompt_for(entry, settings, doubts.get(req.entry_id))
-            p = parse(req.answer, **parse_kwargs())
+            p = parse(req.answer, **parse_kwargs(session.shed_id))
 
             # Any loom / metres value in the answer is a correction.
             changes = {}
@@ -259,7 +464,8 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
                 return entry_reply(req.entry_id, req)
 
             if p["intent"] == "yes" and not asking:
-                weaver_id = entry["weaver_id"] or db.weaver_for_loom(conn, entry["loom"])
+                weaver_id = (entry["weaver_id"]
+                             or db.weaver_for_loom(conn, session.shed_id, entry["loom"]))
                 db.update_entry(conn, req.entry_id, status="confirmed", weaver_id=weaver_id)
                 saved = db.get_entry(conn, req.entry_id)
                 return entry_reply(req.entry_id, req, done=True,
@@ -268,25 +474,101 @@ def create_app(db_path: str | None = None, clock: Callable = db.now_ist) -> Fast
             return entry_reply(req.entry_id, req, understood=False)
 
     @app.post("/api/ask")
-    def ask(req: AskRequest):
+    def ask(req: AskRequest, session: Session = Depends(current)):
         with lock:
-            check_weaver(req.role, req.weaver_id)
-            transcript, p = pick_best([req.transcript, *req.alternatives], **parse_kwargs())
-            return answer_reply({"transcript": transcript}, p, req)
+            transcript, p = pick_best([req.transcript, *req.alternatives],
+                                      **parse_kwargs(session.shed_id))
+            return answer_reply({"transcript": transcript}, p, req, session)
+
+    # --- owner pages --------------------------------------------------------
+
+    def owned_weaver(session: Session, weaver_id: int) -> sqlite3.Row:
+        weaver = db.get_weaver_by_id(conn, weaver_id)
+        if weaver is None or weaver["shed_id"] != session.shed_id:
+            raise HTTPException(404, "no such weaver in this shed")
+        return weaver
+
+    def weaver_json(conn_, w: sqlite3.Row, looms: list[sqlite3.Row]) -> dict:
+        return {"id": w["id"], "name": w["name"], "display_name": w["display_name"],
+                "language_group": w["language_group"], "active": bool(w["active"]),
+                "looms": [l["number"] for l in looms if l["weaver_id"] == w["id"]]}
 
     @app.get("/api/owner/summary")
-    def owner_summary():
+    def owner_summary(session: Session = Depends(owner_only)):
         with lock:
             now = clock()
             rows = []
-            for w in db.list_weavers(conn):
+            for w in db.list_weavers(conn, session.shed_id):
                 week = weaver_week(conn, w["id"], now)
                 rows.append({"id": w["id"], "name": w["name"], "display_name": w["display_name"],
                              "metres": week["metres"], "pay": float(week["pay"]),
                              "pay_text": format_rupees(week["pay"])})
-            return {"rate": db.get_settings(conn)["piece_rate_per_metre"], "week_days": 7,
-                    "weavers": rows, "total_metres": sum(r["metres"] for r in rows),
+            return {"rate": db.get_settings(conn, session.shed_id)["piece_rate_per_metre"],
+                    "week_days": 7, "weavers": rows,
+                    "total_metres": sum(r["metres"] for r in rows),
                     "total_pay": sum(r["pay"] for r in rows)}
+
+    @app.get("/api/owner/settings")
+    def get_settings(session: Session = Depends(owner_only)):
+        with lock:
+            shed = db.get_shed(conn, session.shed_id)
+            return {"name": shed["name"], "code": shed["code"], "is_demo": bool(shed["is_demo"]),
+                    **db.get_settings(conn, session.shed_id),
+                    "looms": [dict(l) for l in db.list_looms(conn, session.shed_id)]}
+
+    @app.put("/api/owner/settings")
+    def put_settings(body: SettingsUpdate, session: Session = Depends(owner_only)):
+        with lock:
+            values = body.model_dump(exclude_none=True)
+            if values:
+                db.update_settings(conn, session.shed_id, **values)
+            return get_settings(session)
+
+    @app.get("/api/owner/weavers")
+    def get_weavers(session: Session = Depends(owner_only)):
+        with lock:
+            looms = db.list_looms(conn, session.shed_id)
+            return [weaver_json(conn, w, looms) for w in db.list_weavers(conn, session.shed_id)]
+
+    @app.post("/api/owner/weavers", status_code=201)
+    def post_weaver(body: NewWeaver, session: Session = Depends(owner_only)):
+        with lock:
+            name = (body.name or body.display_name).strip()
+            if db.get_weaver(conn, session.shed_id, name):
+                raise HTTPException(409, "a weaver with this name already exists")
+            weaver_id = db.add_weaver(conn, shed_id=session.shed_id, name=name,
+                                      display_name=body.display_name.strip(),
+                                      language_group=body.language_group,
+                                      pin_hash=auth.hash_secret(body.pin))
+            return weaver_json(conn, db.get_weaver_by_id(conn, weaver_id),
+                               db.list_looms(conn, session.shed_id))
+
+    @app.patch("/api/owner/weavers/{weaver_id}")
+    def patch_weaver(weaver_id: int, body: WeaverUpdate, session: Session = Depends(owner_only)):
+        with lock:
+            owned_weaver(session, weaver_id)
+            fields = body.model_dump(exclude_none=True)
+            if "pin" in fields:
+                fields["pin_hash"] = auth.hash_secret(fields.pop("pin"))
+                fields.update(failed_logins=0, locked_until=None)
+            if "active" in fields:
+                fields["active"] = int(fields["active"])
+            if fields:
+                db.update_weaver(conn, weaver_id, **fields)
+            if body.pin is not None or body.active is False:
+                db.delete_sessions_for(conn, "weaver", weaver_id)  # sign them out everywhere
+            return weaver_json(conn, db.get_weaver_by_id(conn, weaver_id),
+                               db.list_looms(conn, session.shed_id))
+
+    @app.put("/api/owner/looms/{number}")
+    def put_loom(number: int, body: LoomAssign, session: Session = Depends(owner_only)):
+        with lock:
+            if not 1 <= number <= db.get_settings(conn, session.shed_id)["loom_count"]:
+                raise HTTPException(404, "no such loom in this shed")
+            if body.weaver_id is not None:
+                owned_weaver(session, body.weaver_id)
+            db.assign_loom(conn, session.shed_id, number, body.weaver_id)
+            return {"number": number, "weaver_id": body.weaver_id}
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

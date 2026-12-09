@@ -48,32 +48,37 @@ def empty_shed():
     c.close()
 
 
+def shed(conn):
+    """The demo shed the seed creates."""
+    return db.demo_shed_id(conn)
+
+
 def wid(conn, name):
-    return db.get_weaver(conn, name)["id"]
+    return db.get_weaver(conn, shed(conn), name)["id"]
 
 
 def add_output(conn, loom, metres, *, status="confirmed", at=None, weaver=None):
-    weaver_id = wid(conn, weaver) if weaver else db.weaver_for_loom(conn, loom)
-    return db.add_entry(conn, type="output", loom=loom, metres=metres, weaver_id=weaver_id,
+    weaver_id = wid(conn, weaver) if weaver else db.weaver_for_loom(conn, shed(conn), loom)
+    return db.add_entry(conn, shed_id=shed(conn), type="output", loom=loom, metres=metres, weaver_id=weaver_id,
                         status=status, created_at=at or NOW - timedelta(hours=1))
 
 
 def add_stop(conn, loom, at, *, kind="stop", status="confirmed", reason="other"):
-    return db.add_entry(conn, type=kind, loom=loom, reason=reason if kind == "stop" else None,
-                        weaver_id=db.weaver_for_loom(conn, loom), status=status, created_at=at)
+    return db.add_entry(conn, shed_id=shed(conn), type=kind, loom=loom, reason=reason if kind == "stop" else None,
+                        weaver_id=db.weaver_for_loom(conn, shed(conn), loom), status=status, created_at=at)
 
 
 def ask(conn, intent, *, role="owner", asker=None, weaver_name=None, loom=None, lang="mr"):
     parsed = {"intent": intent, "weaver_name": weaver_name, "loom": loom}
     weaver_id = wid(conn, asker) if asker else None
-    return answer(conn, parsed, role=role, weaver_id=weaver_id, now=NOW, lang=lang)
+    return answer(conn, parsed, shed_id=shed(conn), role=role, weaver_id=weaver_id, now=NOW, lang=lang)
 
 
 # --- schema and seed ----------------------------------------------------
 
 def test_seed_shape(conn):
-    assert [w["name"] for w in db.list_weavers(conn)] == WEAVERS
-    assert db.get_settings(conn) == {
+    assert [w["name"] for w in db.list_weavers(conn, shed(conn))] == WEAVERS
+    assert db.get_settings(conn, shed(conn)) == {
         "piece_rate_per_metre": 2.5, "loom_count": 8, "max_metres_per_entry": 150}
     looms = conn.execute("SELECT number, weaver_id FROM looms ORDER BY number").fetchall()
     assert [l["number"] for l in looms] == list(range(1, 9))
@@ -91,7 +96,7 @@ def test_seed_is_idempotent(conn):
     before = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
     db.seed(conn, now=NOW)
     assert conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == before
-    assert len(db.list_weavers(conn)) == 4
+    assert len(db.list_weavers(conn, shed(conn))) == 4
 
 
 def test_entry_status_must_be_valid(conn):
@@ -119,13 +124,13 @@ def test_pay_is_confirmed_metres_times_piece_rate(conn, name):
 
 
 def test_pay_follows_piece_rate_setting(conn):
-    db.update_settings(conn, piece_rate_per_metre=3.0)
+    db.update_settings(conn, shed(conn), piece_rate_per_metre=3.0)
     assert weaver_week(conn, wid(conn, "Ganesh"), now=NOW)["pay"] == Decimal(268 * 3)
 
 
 def test_owner_asks_ganesh_pay_end_to_end(conn):
     parsed = parse("गणेशचे या आठवड्याचे किती पैसे?")
-    result = answer(conn, parsed, role="owner", now=NOW)
+    result = answer(conn, parsed, shed_id=shed(conn), role="owner", now=NOW)
     assert result["text"] == "गणेश: या आठवड्यात 268 मीटर, 670 रुपये."
     assert result["data"]["metres"] == 268 and result["data"]["pay"] == 670.0
 
@@ -252,14 +257,14 @@ def test_my_week_without_identity_gets_nothing(conn):
 # --- lowest loom today --------------------------------------------------
 
 def test_lowest_loom_today_from_seed(conn):
-    assert lowest_loom_today(conn, now=NOW) == {"loom": 7, "metres": 35}
+    assert lowest_loom_today(conn, shed(conn), now=NOW) == {"loom": 7, "metres": 35}
     assert ask(conn, "lowest_loom_today")["text"] == "आज सगळ्यात कमी: माग 7, 35 मीटर."
 
 
 def test_loom_with_no_entry_today_counts_as_zero(empty_shed):
     for loom in range(1, 8):
         add_output(empty_shed, loom, 40)
-    assert lowest_loom_today(empty_shed, now=NOW) == {"loom": 8, "metres": 0}
+    assert lowest_loom_today(empty_shed, shed(empty_shed), now=NOW) == {"loom": 8, "metres": 0}
 
 
 def test_lowest_loom_ignores_pending_and_other_days(empty_shed):
@@ -267,47 +272,47 @@ def test_lowest_loom_ignores_pending_and_other_days(empty_shed):
         add_output(empty_shed, loom, 40 + loom)
     add_output(empty_shed, 5, 1, status="pending")
     add_output(empty_shed, 6, 100, at=NOW - timedelta(days=1))
-    assert lowest_loom_today(empty_shed, now=NOW) == {"loom": 1, "metres": 41}
+    assert lowest_loom_today(empty_shed, shed(empty_shed), now=NOW) == {"loom": 1, "metres": 41}
 
 
 def test_lowest_loom_tie_picks_lower_number(empty_shed):
     for loom in range(1, 9):
         add_output(empty_shed, loom, 40)
-    assert lowest_loom_today(empty_shed, now=NOW)["loom"] == 1
+    assert lowest_loom_today(empty_shed, shed(empty_shed), now=NOW)["loom"] == 1
 
 
 def test_lowest_loom_with_no_entries_today(empty_shed):
-    assert lowest_loom_today(empty_shed, now=NOW) is None
+    assert lowest_loom_today(empty_shed, shed(empty_shed), now=NOW) is None
     assert ask(empty_shed, "lowest_loom_today")["text"] == "आज अजून कोणतीही नोंद नाही."
 
 
 # --- stoppage time today ------------------------------------------------
 
 def test_stoppage_time_from_seed(conn):
-    assert stoppage_minutes_today(conn, now=NOW) == 65
-    assert stoppage_minutes_today(conn, now=NOW, loom=7) == 40
-    assert stoppage_minutes_today(conn, now=NOW, loom=5) == 0  # yesterday's stop
+    assert stoppage_minutes_today(conn, shed(conn), now=NOW) == 65
+    assert stoppage_minutes_today(conn, shed(conn), now=NOW, loom=7) == 40
+    assert stoppage_minutes_today(conn, shed(conn), now=NOW, loom=5) == 0  # yesterday's stop
     assert ask(conn, "stoppage_time_today")["text"] == "आज माग एकूण 1 तास 5 मिनिटे बंद होते."
     assert ask(conn, "stoppage_time_today", loom=7)["text"] == "माग 7 आज 40 मिनिटे बंद होता."
 
 
 def test_open_stoppage_runs_until_now(conn):
     add_stop(conn, 2, NOW - timedelta(minutes=30))
-    assert stoppage_minutes_today(conn, now=NOW, loom=2) == 30
-    assert stoppage_minutes_today(conn, now=NOW) == 95
+    assert stoppage_minutes_today(conn, shed(conn), now=NOW, loom=2) == 30
+    assert stoppage_minutes_today(conn, shed(conn), now=NOW) == 95
 
 
 def test_repeated_stop_is_not_double_counted(empty_shed):
     add_stop(empty_shed, 1, NOW.replace(hour=9))
     add_stop(empty_shed, 1, NOW.replace(hour=9, minute=10))
     add_stop(empty_shed, 1, NOW.replace(hour=9, minute=20), kind="start")
-    assert stoppage_minutes_today(empty_shed, now=NOW) == 20
+    assert stoppage_minutes_today(empty_shed, shed(empty_shed), now=NOW) == 20
 
 
 def test_unconfirmed_stoppages_never_count(empty_shed):
     add_stop(empty_shed, 1, NOW.replace(hour=9), status="pending")
     add_stop(empty_shed, 2, NOW.replace(hour=9), status="rejected")
-    assert stoppage_minutes_today(empty_shed, now=NOW) == 0
+    assert stoppage_minutes_today(empty_shed, shed(empty_shed), now=NOW) == 0
     assert ask(empty_shed, "stoppage_time_today")["text"] == "आज कोणताही माग बंद झाला नाही."
 
 

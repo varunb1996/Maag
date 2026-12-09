@@ -41,44 +41,47 @@ def _this_week(now: datetime) -> tuple[str, str]:
 # --- computations -------------------------------------------------------
 
 def weaver_week(conn: sqlite3.Connection, weaver_id: int, now: datetime | None = None) -> dict:
-    """Confirmed metres this week for one weaver, and pay = metres x piece rate."""
+    """Confirmed metres this week for one weaver, and pay = metres x their shed's rate."""
     start, end = _this_week(now or db.now_ist())
+    shed_id = db.get_weaver_by_id(conn, weaver_id)["shed_id"]
     metres = conn.execute(
-        "SELECT COALESCE(SUM(metres), 0) FROM entries WHERE type = 'output' "
+        "SELECT COALESCE(SUM(metres), 0) FROM entries WHERE shed_id = ? AND type = 'output' "
         "AND status = 'confirmed' AND weaver_id = ? AND created_at >= ? AND created_at < ?",
-        (weaver_id, start, end)).fetchone()[0]
-    rate = Decimal(str(db.get_settings(conn)["piece_rate_per_metre"]))
+        (shed_id, weaver_id, start, end)).fetchone()[0]
+    rate = Decimal(str(db.get_settings(conn, shed_id)["piece_rate_per_metre"]))
     return {"metres": metres, "pay": Decimal(metres) * rate, "rate": rate}
 
 
-def lowest_loom_today(conn: sqlite3.Connection, now: datetime | None = None) -> dict | None:
+def lowest_loom_today(conn: sqlite3.Connection, shed_id: int,
+                      now: datetime | None = None) -> dict | None:
     """Loom with the fewest confirmed metres today. Looms with no entry count as 0.
 
     None if nothing has been confirmed today at all. Ties go to the lower number.
     """
     start, end = _today(now or db.now_ist())
     rows = conn.execute(
-        "SELECT loom, SUM(metres) AS m FROM entries WHERE type = 'output' "
+        "SELECT loom, SUM(metres) AS m FROM entries WHERE shed_id = ? AND type = 'output' "
         "AND status = 'confirmed' AND created_at >= ? AND created_at < ? GROUP BY loom",
-        (start, end)).fetchall()
+        (shed_id, start, end)).fetchall()
     if not rows:
         return None
     today = {r["loom"]: r["m"] for r in rows}
-    looms = range(1, db.get_settings(conn)["loom_count"] + 1)
+    looms = range(1, db.get_settings(conn, shed_id)["loom_count"] + 1)
     loom = min(looms, key=lambda n: (today.get(n, 0), n))
     return {"loom": loom, "metres": today.get(loom, 0)}
 
 
-def stoppage_minutes_today(conn: sqlite3.Connection, now: datetime | None = None,
+def stoppage_minutes_today(conn: sqlite3.Connection, shed_id: int, now: datetime | None = None,
                            loom: int | None = None) -> int:
     """Minutes looms were stopped today: each stop runs to the next start on
     that loom, or until now if it has not restarted. A second stop while
     already stopped does not restart the clock."""
     now = now or db.now_ist()
     start, end = _today(now)
-    sql = ("SELECT loom, type, created_at FROM entries WHERE type IN ('stop', 'start') "
+    sql = ("SELECT loom, type, created_at FROM entries WHERE shed_id = ? "
+           "AND type IN ('stop', 'start') "
            "AND status = 'confirmed' AND created_at >= ? AND created_at < ?")
-    params: list = [start, end]
+    params: list = [shed_id, start, end]
     if loom is not None:
         sql += " AND loom = ?"
         params.append(loom)
@@ -120,19 +123,23 @@ def _week_reply(intent: str, key: str, weaver, week: dict, lang: str) -> dict:
                                  "pay": float(week["pay"]), "rate": float(week["rate"])})
 
 
-def answer(conn: sqlite3.Connection, parsed: dict, *, role: str,
+def answer(conn: sqlite3.Connection, parsed: dict, *, shed_id: int, role: str,
            weaver_id: int | None = None, now: datetime | None = None,
            lang: str = "mr") -> dict:
-    """Spoken answer for a parsed question, with text in `lang` ("mr" or "hi").
-    `role` is "owner" or "weaver"; a weaver must pass their own weaver_id.
-    `data` is the same in every language."""
+    """Spoken answer for a parsed question about one shed, with text in `lang`
+    ("mr" or "hi"). `role` is "owner" or "weaver"; a weaver must pass their own
+    weaver_id. `data` is the same in every language."""
     if role not in ("owner", "weaver"):
         raise ValueError(f"unknown role {role!r}")
     now = now or db.now_ist()
     intent = parsed.get("intent")
+    if weaver_id is not None:
+        me = db.get_weaver_by_id(conn, weaver_id)
+        if me is None or me["shed_id"] != shed_id:
+            weaver_id = None   # not a weaver of this shed: treated as nobody
 
     if intent in ("weaver_week_pay", "weaver_week_metres"):
-        weaver = db.get_weaver(conn, parsed.get("weaver_name") or "")
+        weaver = db.get_weaver(conn, shed_id, parsed.get("weaver_name") or "")
         # Check permission before revealing even whether the name exists.
         if role == "weaver" and (weaver_id is None or weaver is None
                                  or weaver["id"] != weaver_id):
@@ -155,14 +162,14 @@ def answer(conn: sqlite3.Connection, parsed: dict, *, role: str,
         return _reply(intent, t(lang, "owner_only"), {"error": "owner_only"})
 
     if intent == "lowest_loom_today":
-        lowest = lowest_loom_today(conn, now)
+        lowest = lowest_loom_today(conn, shed_id, now)
         if lowest is None:
             return _reply(intent, t(lang, "no_entries_today"), {"loom": None, "metres": None})
         return _reply(intent, t(lang, "lowest_loom", **lowest), lowest)
 
     if intent == "stoppage_time_today":
         loom = parsed.get("loom")
-        minutes = stoppage_minutes_today(conn, now, loom)
+        minutes = stoppage_minutes_today(conn, shed_id, now, loom)
         data = {"loom": loom, "minutes": minutes}
         took = format_minutes(minutes, lang)
         if loom is not None:
