@@ -123,9 +123,11 @@ def test_pay_is_confirmed_metres_times_piece_rate(conn, name):
     assert week["pay"] == Decimal(week["metres"]) * Decimal("2.50")
 
 
-def test_pay_follows_piece_rate_setting(conn):
+def test_pay_keeps_the_rate_each_entry_was_confirmed_at(conn):
     db.update_settings(conn, shed(conn), piece_rate_per_metre=3.0)
-    assert weaver_week(conn, wid(conn, "Ganesh"), now=NOW)["pay"] == Decimal(268 * 3)
+    assert weaver_week(conn, wid(conn, "Ganesh"), now=NOW)["pay"] == Decimal("670")
+    add_output(conn, 1, 10)   # confirmed after the change: paid at 3.00
+    assert weaver_week(conn, wid(conn, "Ganesh"), now=NOW)["pay"] == Decimal("700")
 
 
 def test_owner_asks_ganesh_pay_end_to_end(conn):

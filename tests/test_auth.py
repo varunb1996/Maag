@@ -299,11 +299,17 @@ def test_owner_pages_are_owner_only(demo, method, path):
 
 # --- owner settings -----------------------------------------------------
 
-def test_rate_change_changes_pay(demo):
+def test_rate_change_applies_to_new_entries_only(demo):
+    # Pay already earned keeps the rate it was earned at; new entries get the new rate.
     owner = demo.owner()
     assert owner.put("/api/owner/settings", json={"piece_rate_per_metre": 3.0}).status_code == 200
-    pay = owner.post("/api/ask", json={"transcript": GANESH_PAY_Q}).json()["data"]
-    assert pay["pay"] == pytest.approx(268 * 3.0)
+    assert owner.post("/api/ask", json={"transcript": GANESH_PAY_Q}).json()["data"]["pay"] == \
+        pytest.approx(268 * 2.5)
+    ganesh = demo.weaver("Ganesh")
+    entry = ganesh.post("/api/parse", json={"transcript": "एक नंबरवर 10 मीटर"}).json()
+    ganesh.post("/api/confirm", json={"entry_id": entry["entry_id"], "answer": "हो"})
+    assert owner.post("/api/ask", json={"transcript": GANESH_PAY_Q}).json()["data"]["pay"] == \
+        pytest.approx(268 * 2.5 + 10 * 3.0)
 
 
 def test_more_looms(demo):

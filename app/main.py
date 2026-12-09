@@ -29,11 +29,11 @@ import os
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -42,7 +42,7 @@ from app import auth, db
 from app.messages import reason_text, t
 from app.numbers import find_numbers, spoken_text
 from app.parser import parse
-from app.queries import answer, format_rupees, weaver_week
+from app.queries import answer, format_rupees, payslip, period_bounds, period_report, weaver_week
 
 STATIC = Path(__file__).parent / "static"
 
@@ -126,6 +126,33 @@ class WeaverUpdate(BaseModel):
 
 class LoomAssign(BaseModel):
     weaver_id: int | None = None
+
+
+Reason = Literal["warp_break", "weft_break", "beam_change", "power_cut", "mechanical",
+                 "yarn_shortage", "other"]
+
+
+class EntryCorrection(BaseModel):
+    loom: int | None = None
+    metres: int | None = None
+    weaver_id: int | None = None
+    reason: Reason | None = None
+    status: Literal["confirmed", "rejected"] | None = None
+    note: str = Field(default="", max_length=200)
+
+
+MAX_PERIOD_DAYS = 366
+
+
+def period(start: str = Query(...), end: str = Query(...)) -> tuple[date, date]:
+    """A dashboard period: two ISO dates, start <= end, at most a year."""
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        raise HTTPException(422, "dates must look like 2026-12-09")
+    if first > last or (last - first).days >= MAX_PERIOD_DAYS:
+        raise HTTPException(422, "the period must run forwards and be at most a year")
+    return first, last
 
 
 @dataclass(frozen=True)
@@ -466,7 +493,7 @@ def create_app(db_path: str | None = None, clock: Callable[[], datetime] = db.no
             if p["intent"] == "yes" and not asking:
                 weaver_id = (entry["weaver_id"]
                              or db.weaver_for_loom(conn, session.shed_id, entry["loom"]))
-                db.update_entry(conn, req.entry_id, status="confirmed", weaver_id=weaver_id)
+                db.confirm_entry(conn, req.entry_id, weaver_id)   # also records today's rate
                 saved = db.get_entry(conn, req.entry_id)
                 return entry_reply(req.entry_id, req, done=True,
                                    text_in=lambda lang: f"{t(lang, 'saved')} {statement(saved, lang)}")
@@ -569,6 +596,101 @@ def create_app(db_path: str | None = None, clock: Callable[[], datetime] = db.no
                 owned_weaver(session, body.weaver_id)
             db.assign_loom(conn, session.shed_id, number, body.weaver_id)
             return {"number": number, "weaver_id": body.weaver_id}
+
+    # --- owner dashboard ---------------------------------------------------
+
+    @app.get("/api/owner/report")
+    def owner_report(when: tuple[date, date] = Depends(period),
+                     session: Session = Depends(owner_only)):
+        with lock:
+            return period_report(conn, session.shed_id, *when, now=clock())
+
+    @app.get("/api/owner/payslip/{weaver_id}")
+    def owner_payslip(weaver_id: int, when: tuple[date, date] = Depends(period),
+                      lang: Lang = "mr", speech_lang: Lang | None = None,
+                      session: Session = Depends(owner_only)):
+        with lock:
+            owned_weaver(session, weaver_id)
+            slip = payslip(conn, weaver_id, *when, lang=lang)
+            return voiced(slip, lambda l: payslip(conn, weaver_id, *when, lang=l)["text"],
+                          Voiced(lang=lang, speech_lang=speech_lang))
+
+    def owner_entry(session: Session, entry_id: int) -> sqlite3.Row:
+        entry = db.get_entry(conn, entry_id)
+        if entry is None or entry["shed_id"] != session.shed_id:
+            raise HTTPException(404, "no such entry in this shed")
+        return entry
+
+    def entry_detail(entry_id: int) -> dict:
+        e = db.get_entry(conn, entry_id)
+        weaver = db.get_weaver_by_id(conn, e["weaver_id"]) if e["weaver_id"] else None
+        changes = db.entry_changes(conn, entry_id)
+        for c in changes:
+            who = db.get_owner(conn, c["by_id"]) if c["by_role"] == "owner" else None
+            c["by"] = who["name"] if who else c["by_role"]
+        return {**_entry_json(e), "rate": e["rate"],
+                "weaver": weaver["display_name"] if weaver else None,
+                "edited": bool(changes), "changes": changes}
+
+    @app.get("/api/owner/entries")
+    def owner_entries(when: tuple[date, date] = Depends(period), weaver_id: int | None = None,
+                      loom: int | None = None,
+                      type: Literal["output", "stop", "start"] | None = None,
+                      status: Literal["pending", "confirmed", "rejected"] | None = None,
+                      session: Session = Depends(owner_only)):
+        with lock:
+            lo, hi = period_bounds(*when)
+            rows = db.list_entries(conn, session.shed_id, lo, hi, weaver_id=weaver_id,
+                                   loom=loom, type=type, status=status)
+            return [{**_entry_json(r), "rate": r["rate"], "weaver": r["weaver"],
+                     "edited": bool(r["edited"])} for r in rows]
+
+    @app.get("/api/owner/entries/{entry_id}")
+    def owner_entry_detail(entry_id: int, session: Session = Depends(owner_only)):
+        with lock:
+            owner_entry(session, entry_id)
+            return entry_detail(entry_id)
+
+    @app.patch("/api/owner/entries/{entry_id}")
+    def correct_entry(entry_id: int, body: EntryCorrection,
+                      session: Session = Depends(owner_only)):
+        """Fix or reject an entry. The change is recorded (before, after, who,
+        when, note); pay is always worked out from the corrected entry."""
+        with lock:
+            entry = owner_entry(session, entry_id)
+            asked = body.model_dump(exclude_none=True, exclude={"note"})
+            if not asked:
+                raise HTTPException(422, "nothing to change")
+            settings = db.get_settings(conn, session.shed_id)
+            if "loom" in asked and not 1 <= asked["loom"] <= settings["loom_count"]:
+                raise HTTPException(422, "no such loom in this shed")
+            if "metres" in asked:
+                if entry["type"] != "output":
+                    raise HTTPException(422, "only output entries have metres")
+                if not 1 <= asked["metres"] <= settings["max_metres_per_entry"]:
+                    raise HTTPException(422, "metres out of range")
+            if "reason" in asked and entry["type"] != "stop":
+                raise HTTPException(422, "only stoppages have a reason")
+            if "weaver_id" in asked:
+                weaver = db.get_weaver_by_id(conn, asked["weaver_id"])
+                if weaver is None or weaver["shed_id"] != session.shed_id:
+                    raise HTTPException(422, "no such weaver in this shed")
+
+            after = {k: v for k, v in asked.items() if entry[k] != v}
+            if after.get("status") == "confirmed":
+                if entry["weaver_id"] is None and "weaver_id" not in after:
+                    after["weaver_id"] = db.weaver_for_loom(conn, session.shed_id,
+                                                            after.get("loom", entry["loom"]))
+                if entry["type"] == "output" and entry["rate"] is None:
+                    after["rate"] = settings["piece_rate_per_metre"]
+            if after:
+                before = {k: entry[k] for k in after}
+                db.update_entry(conn, entry_id, commit=False, **after)
+                db.record_change(conn, entry_id=entry_id, by_role="owner", by_id=session.user_id,
+                                 before=before, after=after, note=body.note.strip(), at=clock())
+                conn.commit()
+                doubts.pop(entry_id, None)
+            return entry_detail(entry_id)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

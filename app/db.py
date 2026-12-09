@@ -9,10 +9,14 @@ no daylight saving), so "today" and "this week" are simple string ranges.
 Schema versions (PRAGMA user_version):
   0  the hackathon prototype: one shed, a single settings row
   1  sheds, owners, weavers with PINs, sessions; everything scoped by shed
+  2  each confirmed output keeps the rate it was confirmed at (so a later rate
+     change never rewrites pay already earned), and corrections are recorded
+     in entry_changes
 """
 
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -21,7 +25,7 @@ from app.auth import UNUSABLE, demo_pin_hash
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SAMPLE_TRANSCRIPT = "(sample data)"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 DEMO_SHED_CODE = "100001"
 DEMO_SHED_NAME = "नमुना शेड · Sample shed"
@@ -80,9 +84,21 @@ CREATE TABLE IF NOT EXISTS entries (
     confidence TEXT,
     status     TEXT NOT NULL DEFAULT 'pending'
                CHECK (status IN ('pending', 'confirmed', 'rejected')),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    rate       REAL                                  -- ₹/metre when confirmed (outputs)
 );
 CREATE INDEX IF NOT EXISTS entries_shed_status_time ON entries (shed_id, status, created_at);
+CREATE TABLE IF NOT EXISTS entry_changes (
+    id         INTEGER PRIMARY KEY,
+    entry_id   INTEGER NOT NULL REFERENCES entries(id),
+    changed_at TEXT NOT NULL,
+    by_role    TEXT NOT NULL,
+    by_id      INTEGER NOT NULL,
+    before     TEXT NOT NULL,                        -- JSON of the changed fields, old values
+    after      TEXT NOT NULL,                        -- JSON of the changed fields, new values
+    note       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS entry_changes_entry ON entry_changes (entry_id);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,                     -- sha256 of the cookie value
     shed_id    INTEGER NOT NULL REFERENCES sheds(id),
@@ -144,10 +160,23 @@ def init_db(conn: sqlite3.Connection, now: datetime | None = None) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == 0 and "settings" in _tables(conn):
         _upgrade_from_prototype(conn, now or now_ist())
+    elif version == 1:
+        conn.execute("ALTER TABLE entries ADD COLUMN rate REAL")
+        conn.executescript(SCHEMA)          # adds entry_changes
     else:
         conn.executescript(SCHEMA)
+    if version < 2:
+        _backfill_rates(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
+
+
+def _backfill_rates(conn: sqlite3.Connection) -> None:
+    """Version 1 -> 2: confirmed outputs from before rates were recorded get
+    their shed's rate as it is at upgrade time."""
+    conn.execute("UPDATE entries SET rate = (SELECT piece_rate_per_metre FROM sheds "
+                 "WHERE sheds.id = entries.shed_id) "
+                 "WHERE type = 'output' AND status = 'confirmed' AND rate IS NULL")
 
 
 def _upgrade_from_prototype(conn: sqlite3.Connection, now: datetime) -> None:
@@ -267,6 +296,7 @@ def seed(conn: sqlite3.Connection, now: datetime | None = None,
                 at = today + timedelta(days=offset, hours=18 if offset else 12)
                 add_entry(conn, shed_id=shed_id, type="output", loom=loom, metres=metres,
                           weaver_id=loom_weaver[loom], status="confirmed", created_at=at,
+                          rate=SEED_SETTINGS["piece_rate_per_metre"],
                           transcript=SAMPLE_TRANSCRIPT, commit=False)
         for offset, loom, reason, stop, start in SEED_STOPS:
             day = today + timedelta(days=offset)
@@ -387,15 +417,39 @@ def add_entry(conn: sqlite3.Connection, *, shed_id: int, type: str, loom: int | 
               metres: int | None = None, reason: str | None = None,
               weaver_id: int | None = None, transcript: str = "", language: str = "",
               confidence: str | None = None, status: str = "pending",
-              created_at: datetime | None = None, commit: bool = True) -> int:
+              created_at: datetime | None = None, rate: float | None = None,
+              commit: bool = True) -> int:
+    if rate is None and type == "output" and status == "confirmed":
+        rate = get_settings(conn, shed_id)["piece_rate_per_metre"]
     cur = conn.execute(
         "INSERT INTO entries (shed_id, type, loom, metres, reason, weaver_id, transcript, "
-        "language, confidence, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "language, confidence, status, created_at, rate) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (shed_id, type, loom, metres, reason, weaver_id, transcript, language, confidence,
-         status, ts(created_at or now_ist())))
+         status, ts(created_at or now_ist()), rate))
     if commit:
         conn.commit()
     return cur.lastrowid
+
+
+def list_entries(conn: sqlite3.Connection, shed_id: int, start: str, end: str, *,
+                 weaver_id: int | None = None, loom: int | None = None,
+                 type: str | None = None, status: str | None = None,
+                 limit: int = 500) -> list[sqlite3.Row]:
+    """Entries in [start, end), newest first, with the weaver's name and whether
+    the owner has ever corrected them."""
+    sql = ("SELECT e.*, w.display_name AS weaver, "
+           "EXISTS (SELECT 1 FROM entry_changes c WHERE c.entry_id = e.id) AS edited "
+           "FROM entries e LEFT JOIN weavers w ON w.id = e.weaver_id "
+           "WHERE e.shed_id = ? AND e.created_at >= ? AND e.created_at < ?")
+    params: list = [shed_id, start, end]
+    for column, value in (("weaver_id", weaver_id), ("loom", loom), ("type", type),
+                          ("status", status)):
+        if value is not None:
+            sql += f" AND e.{column} = ?"   # column names are fixed above
+            params.append(value)
+    return conn.execute(sql + " ORDER BY e.created_at DESC, e.id DESC LIMIT ?",
+                        [*params, limit]).fetchall()
 
 
 def get_entry(conn: sqlite3.Connection, entry_id: int) -> sqlite3.Row | None:
@@ -407,15 +461,41 @@ def set_entry_status(conn: sqlite3.Connection, entry_id: int, status: str) -> No
     conn.commit()
 
 
-_EDITABLE = {"loom", "metres", "reason", "weaver_id", "status", "confidence"}
+_EDITABLE = {"loom", "metres", "reason", "weaver_id", "status", "confidence", "rate"}
 
 
-def update_entry(conn: sqlite3.Connection, entry_id: int, **fields) -> None:
+def update_entry(conn: sqlite3.Connection, entry_id: int, commit: bool = True, **fields) -> None:
     if not fields or not set(fields) <= _EDITABLE:
         raise ValueError(f"editable fields are {sorted(_EDITABLE)}")
     assignments = ", ".join(f"{k} = :{k}" for k in fields)  # keys checked above
     conn.execute(f"UPDATE entries SET {assignments} WHERE id = :id", {**fields, "id": entry_id})
-    conn.commit()
+    if commit:
+        conn.commit()
+
+
+def confirm_entry(conn: sqlite3.Connection, entry_id: int, weaver_id: int | None) -> None:
+    """Mark confirmed; an output takes its shed's current rate if it has none yet."""
+    entry = get_entry(conn, entry_id)
+    fields = {"status": "confirmed", "weaver_id": weaver_id}
+    if entry["type"] == "output" and entry["rate"] is None:
+        fields["rate"] = get_settings(conn, entry["shed_id"])["piece_rate_per_metre"]
+    update_entry(conn, entry_id, **fields)
+
+
+def record_change(conn: sqlite3.Connection, *, entry_id: int, by_role: str, by_id: int,
+                  before: dict, after: dict, note: str, at: datetime) -> None:
+    conn.execute("INSERT INTO entry_changes (entry_id, changed_at, by_role, by_id, before, "
+                 "after, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (entry_id, ts(at), by_role, by_id, json.dumps(before, ensure_ascii=False),
+                  json.dumps(after, ensure_ascii=False), note))
+
+
+def entry_changes(conn: sqlite3.Connection, entry_id: int) -> list[dict]:
+    rows = conn.execute("SELECT * FROM entry_changes WHERE entry_id = ? ORDER BY id",
+                        (entry_id,)).fetchall()
+    return [{"at": r["changed_at"], "by_role": r["by_role"], "by_id": r["by_id"],
+             "before": json.loads(r["before"]), "after": json.loads(r["after"]),
+             "note": r["note"]} for r in rows]
 
 
 # --- sessions -----------------------------------------------------------

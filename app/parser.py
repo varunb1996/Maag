@@ -14,7 +14,7 @@ Rules (see SPEC.md, "Parser spec"):
 
 from __future__ import annotations
 
-from app.numbers import NumberMatch, find_numbers, normalize, tokenize
+from app.numbers import NumberMatch, find_numbers, normalize, to_int, tokenize
 
 DEFAULT_WEAVERS = {
     "गणेश": "Ganesh", "ganesh": "Ganesh",
@@ -56,6 +56,14 @@ SELF = _n("माझे माझा माझी माझ्या माझ�
 HUNDRED = _n("सौ शंभर hundred हंड्रेड")
 HUNDREDS_SUFFIX = normalize("शे")  # एकशे, दीडशे: 100+ spoken in Marathi
 
+# "Whose?": Marathi glues it on (सचिनचे, सचिनचा, सचिनच्या), Hindi puts it after (सचिन के).
+GENITIVE_SUFFIXES = tuple(sorted(_p("च्या चे चा ची चं"), key=len, reverse=True))
+HINDI_GENITIVE = _n("का के की")
+# Words that take "whose" endings but are not people: आठवड्याचे (the week's), आजचे (today's)...
+NOT_NAMES = _n("आठवडा आठवड्या आठवड हफ्ते हफ्ता हफ़्ते हप्त्या आज आजच्या काल कालच्या "
+               "महिना महिन्या महीने महीना दिवस दिवसा शेड माग मशीन लूम या इस त्या उस "
+               "सगळ्या सर्व सब एकूण")
+
 # First match wins, in this order.
 REASONS = [
     ("warp_break", _p("ताण ताना warp वार्प")),
@@ -91,6 +99,21 @@ def _find_weaver(tokens: list[str], weavers: dict[str, str]) -> str | None:
             if tok.startswith(alias):
                 return name
     return None
+
+
+def _unknown_name(tokens: list[str]) -> str | None:
+    """The name in "सचिनचे किती पैसे?" / "सचिन के कितने पैसे?", if the sentence
+    starts with one. Time words, numbers, loom words and question words are not names."""
+    first = tokens[0]
+    if len(tokens) > 1 and tokens[1] in HINDI_GENITIVE:
+        stem = first
+    else:
+        stem = next((first[:-len(s)] for s in GENITIVE_SUFFIXES
+                     if first.endswith(s) and len(first) > len(s)), None)
+    if (not stem or len(stem) < 2 or stem in NOT_NAMES or stem in QUESTION or stem in SELF
+            or _is_loom_word(stem) or to_int(stem) is not None):
+        return None
+    return stem
 
 
 def _find_reason(tokens: list[str]) -> str | None:
@@ -172,6 +195,15 @@ def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
         return _result(intent="lowest_loom_today", confidence="high")
     if is_stop_word and is_question:
         return _result(intent="stoppage_time_today", loom=loom, confidence="high")
+    # A name this shed doesn't have is still someone else's name: "सचिनचे किती
+    # पैसे?" asks about सचिन, not about me. The API answers "not found" (owner)
+    # or "only your own account" (weaver).
+    if (not weaver and (has_pay or (has_metre_word and not nums))
+            and not any(t in SELF for t in tokens)):
+        stranger = _unknown_name(tokens)
+        if stranger:
+            intent = "weaver_week_pay" if has_pay else "weaver_week_metres"
+            return _result(intent=intent, weaver_name=stranger, confidence="high")
     # No name: "माझे किती पैसे?" / "किती पैसे?" is about the speaker. The
     # API answers a weaver with his own total and asks the owner "whose?".
     if not weaver and has_pay and about_self:

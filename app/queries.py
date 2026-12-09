@@ -11,13 +11,15 @@ any number.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from statistics import median
 
 from app import db
-from app.messages import duration, t
+from app.messages import duration, period_text, t
 
 WEEK_DAYS = 7
+BEHIND_SHARE = 0.9   # a loom below 90% of the shed's median loom is "behind"
 
 
 def _day_start(now: datetime) -> datetime:
@@ -40,16 +42,36 @@ def _this_week(now: datetime) -> tuple[str, str]:
 
 # --- computations -------------------------------------------------------
 
+def _money(metres: int, rate: float) -> Decimal:
+    return Decimal(metres) * Decimal(str(rate))
+
+
+def _output_rows(conn: sqlite3.Connection, shed_id: int, start: str, end: str,
+                 weaver_id: int | None = None) -> list[sqlite3.Row]:
+    """Confirmed output per weaver, loom, day and rate. An entry with no
+    recorded rate (made outside the normal flow) is paid at the current rate."""
+    current = db.get_settings(conn, shed_id)["piece_rate_per_metre"]
+    sql = ("SELECT weaver_id, loom, substr(created_at, 1, 10) AS day, "
+           "COALESCE(rate, ?) AS rate, SUM(metres) AS metres FROM entries "
+           "WHERE shed_id = ? AND type = 'output' AND status = 'confirmed' "
+           "AND created_at >= ? AND created_at < ?")
+    params: list = [current, shed_id, start, end]
+    if weaver_id is not None:
+        sql += " AND weaver_id = ?"
+        params.append(weaver_id)
+    return conn.execute(sql + " GROUP BY weaver_id, loom, day, rate", params).fetchall()
+
+
 def weaver_week(conn: sqlite3.Connection, weaver_id: int, now: datetime | None = None) -> dict:
-    """Confirmed metres this week for one weaver, and pay = metres x their shed's rate."""
+    """Confirmed metres this week for one weaver, and pay: each entry's metres times
+    the rate it was confirmed at. `rate` is the shed's current rate."""
     start, end = _this_week(now or db.now_ist())
     shed_id = db.get_weaver_by_id(conn, weaver_id)["shed_id"]
-    metres = conn.execute(
-        "SELECT COALESCE(SUM(metres), 0) FROM entries WHERE shed_id = ? AND type = 'output' "
-        "AND status = 'confirmed' AND weaver_id = ? AND created_at >= ? AND created_at < ?",
-        (shed_id, weaver_id, start, end)).fetchone()[0]
+    rows = _output_rows(conn, shed_id, start, end, weaver_id)
     rate = Decimal(str(db.get_settings(conn, shed_id)["piece_rate_per_metre"]))
-    return {"metres": metres, "pay": Decimal(metres) * rate, "rate": rate}
+    return {"metres": sum(r["metres"] for r in rows),
+            "pay": sum((_money(r["metres"], r["rate"]) for r in rows), Decimal(0)),
+            "rate": rate}
 
 
 def lowest_loom_today(conn: sqlite3.Connection, shed_id: int,
@@ -71,14 +93,13 @@ def lowest_loom_today(conn: sqlite3.Connection, shed_id: int,
     return {"loom": loom, "metres": today.get(loom, 0)}
 
 
-def stoppage_minutes_today(conn: sqlite3.Connection, shed_id: int, now: datetime | None = None,
-                           loom: int | None = None) -> int:
-    """Minutes looms were stopped today: each stop runs to the next start on
-    that loom, or until now if it has not restarted. A second stop while
-    already stopped does not restart the clock."""
-    now = now or db.now_ist()
-    start, end = _today(now)
-    sql = ("SELECT loom, type, created_at FROM entries WHERE shed_id = ? "
+def stoppage_intervals(conn: sqlite3.Connection, shed_id: int, start: str, end: str,
+                       now: datetime, loom: int | None = None) -> list[dict]:
+    """Stoppages that began in [start, end): each stop runs to the next start on
+    that loom, or, if it never restarted, until now or the end of the period,
+    whichever comes first. A second stop while already stopped does not restart
+    the clock. Each interval keeps the loom and the first stop's reason."""
+    sql = ("SELECT loom, type, reason, created_at FROM entries WHERE shed_id = ? "
            "AND type IN ('stop', 'start') "
            "AND status = 'confirmed' AND created_at >= ? AND created_at < ?")
     params: list = [shed_id, start, end]
@@ -87,17 +108,136 @@ def stoppage_minutes_today(conn: sqlite3.Connection, shed_id: int, now: datetime
         params.append(loom)
     rows = conn.execute(sql + " ORDER BY loom, created_at, id", params).fetchall()
 
-    total = timedelta()
-    stopped_since: dict[int, datetime] = {}
+    intervals = []
+    open_stop: dict[int, tuple[datetime, str]] = {}
     for r in rows:
         at = datetime.fromisoformat(r["created_at"])
         if r["type"] == "stop":
-            stopped_since.setdefault(r["loom"], at)
-        elif r["loom"] in stopped_since:
-            total += at - stopped_since.pop(r["loom"])
-    for since in stopped_since.values():
-        total += max(now - since, timedelta())
-    return int(total.total_seconds() // 60)
+            open_stop.setdefault(r["loom"], (at, r["reason"] or "other"))
+        elif r["loom"] in open_stop:
+            since, reason = open_stop.pop(r["loom"])
+            intervals.append({"loom": r["loom"], "reason": reason, "seconds": (at - since).total_seconds()})
+    cap = min(now, datetime.fromisoformat(end))
+    for number, (since, reason) in open_stop.items():
+        intervals.append({"loom": number, "reason": reason,
+                          "seconds": max((cap - since).total_seconds(), 0)})
+    return intervals
+
+
+def stoppage_minutes_today(conn: sqlite3.Connection, shed_id: int, now: datetime | None = None,
+                           loom: int | None = None) -> int:
+    """Minutes looms were stopped today (see stoppage_intervals)."""
+    now = now or db.now_ist()
+    start, end = _today(now)
+    seconds = sum(i["seconds"] for i in stoppage_intervals(conn, shed_id, start, end, now, loom))
+    return int(seconds // 60)
+
+
+# --- any period: the owner's dashboard ---------------------------------------
+
+def period_bounds(start: date, end: date) -> tuple[str, str]:
+    """[start 00:00, the day after end 00:00) as stored timestamps."""
+    first = datetime.combine(start, datetime.min.time())
+    return first.isoformat(), datetime.combine(end + timedelta(days=1),
+                                               datetime.min.time()).isoformat()
+
+
+def _days(start: date, end: date) -> list[str]:
+    return [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
+
+
+def _grouped(intervals: list[dict], key: str, name: str) -> list[dict]:
+    totals: dict = {}
+    for i in intervals:
+        seconds, count = totals.get(i[key], (0, 0))
+        totals[i[key]] = (seconds + i["seconds"], count + 1)
+    rows = [{name: k, "minutes": int(s // 60), "count": c} for k, (s, c) in totals.items()]
+    return sorted(rows, key=lambda r: (-r["minutes"], str(r[name])))
+
+
+def period_report(conn: sqlite3.Connection, shed_id: int, start: date, end: date,
+                  now: datetime | None = None) -> dict:
+    """Everything the owner's dashboard shows for one period: pay per weaver per
+    day, output per loom (and which looms are behind), and time lost to
+    stoppages by reason and by loom. Confirmed entries only."""
+    now = now or db.now_ist()
+    lo, hi = period_bounds(start, end)
+    rows = _output_rows(conn, shed_id, lo, hi)
+    settings = db.get_settings(conn, shed_id)
+
+    weavers = []
+    for w in db.list_weavers(conn, shed_id):
+        mine = [r for r in rows if r["weaver_id"] == w["id"]]
+        days: dict[str, int] = {}
+        for r in mine:
+            days[r["day"]] = days.get(r["day"], 0) + r["metres"]
+        pay = sum((_money(r["metres"], r["rate"]) for r in mine), Decimal(0))
+        weavers.append({"id": w["id"], "name": w["name"], "display_name": w["display_name"],
+                        "active": bool(w["active"]), "days": days,
+                        "metres": sum(days.values()), "pay": float(pay),
+                        "pay_text": format_rupees(pay)})
+
+    names = {w["id"]: w["display_name"] for w in db.list_weavers(conn, shed_id)}
+    number_of_days = (end - start).days + 1
+    looms = []
+    for l in db.list_looms(conn, shed_id):
+        days: dict[str, int] = {}
+        for r in rows:
+            if r["loom"] == l["number"]:
+                days[r["day"]] = days.get(r["day"], 0) + r["metres"]
+        metres = sum(days.values())
+        looms.append({"number": l["number"], "weaver_id": l["weaver_id"],
+                      "weaver": names.get(l["weaver_id"]), "days": days, "metres": metres,
+                      "per_day": metres / number_of_days})
+    typical = median([l["metres"] for l in looms]) if looms else 0
+    for l in looms:
+        l["behind"] = bool(typical) and l["metres"] < BEHIND_SHARE * typical
+
+    intervals = stoppage_intervals(conn, shed_id, lo, hi, now)
+    total_pay = sum((_money(r["metres"], r["rate"]) for r in rows), Decimal(0))
+    pending = conn.execute("SELECT COUNT(*) FROM entries WHERE shed_id = ? AND status = 'pending' "
+                           "AND created_at >= ? AND created_at < ?", (shed_id, lo, hi)).fetchone()[0]
+    return {
+        "start": start.isoformat(), "end": end.isoformat(), "days": _days(start, end),
+        "rate": settings["piece_rate_per_metre"],
+        "weavers": weavers,
+        "totals": {"metres": sum(r["metres"] for r in rows), "pay": float(total_pay),
+                   "pay_text": format_rupees(total_pay)},
+        "looms": looms,
+        "stoppages": {"minutes": int(sum(i["seconds"] for i in intervals) // 60),
+                      "by_reason": _grouped(intervals, "reason", "reason"),
+                      "by_loom": _grouped(intervals, "loom", "loom")},
+        "pending": pending,
+    }
+
+
+def payslip(conn: sqlite3.Connection, weaver_id: int, start: date, end: date,
+            lang: str = "mr") -> dict:
+    """One weaver's pay for a period: every day (zero days included), the rates
+    used, and the total. `text` is the one-line spoken summary in `lang`."""
+    weaver = db.get_weaver_by_id(conn, weaver_id)
+    shed = db.get_shed(conn, weaver["shed_id"])
+    lo, hi = period_bounds(start, end)
+    rows = _output_rows(conn, shed["id"], lo, hi, weaver_id)
+    days = []
+    for day in _days(start, end):
+        mine = [r for r in rows if r["day"] == day]
+        pay = sum((_money(r["metres"], r["rate"]) for r in mine), Decimal(0))
+        days.append({"date": day, "metres": sum(r["metres"] for r in mine), "pay": float(pay)})
+    total = sum((_money(r["metres"], r["rate"]) for r in rows), Decimal(0))
+    metres = sum(r["metres"] for r in rows)
+    return {"weaver": {"id": weaver["id"], "name": weaver["name"],
+                       "display_name": weaver["display_name"]},
+            "shed": shed["name"], "start": start.isoformat(), "end": end.isoformat(),
+            "days": days, "metres": metres, "pay": float(total), "pay_text": format_rupees(total),
+            "rates": sorted({float(r["rate"]) for r in rows}),
+            "text": payslip_text(weaver["display_name"], start, end, metres, total, lang)}
+
+
+def payslip_text(name: str, start: date, end: date, metres: int, pay: Decimal,
+                 lang: str) -> str:
+    return t(lang, "payslip", name=name, period=period_text(start, end, lang), metres=metres,
+             rupees=format_rupees(pay))
 
 
 # --- spoken formatting --------------------------------------------------

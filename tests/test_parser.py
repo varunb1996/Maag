@@ -327,6 +327,32 @@ def test_my_week_metres(transcript):
                        "metres": None})
 
 
+# A name the shed doesn't know is still a name: "सचिनचे किती पैसे?" asks about
+# सचिन, not about me. (The API then says "not found" or "only your own".)
+@pytest.mark.parametrize("transcript,intent,name", [
+    ("सचिनचे किती पैसे?", "weaver_week_pay", "सचिन"),
+    ("सचिनचा पगार किती?", "weaver_week_pay", "सचिन"),
+    ("सचिनची salary किती?", "weaver_week_pay", "सचिन"),
+    ("सचिनचे किती मीटर झाले?", "weaver_week_metres", "सचिन"),
+    ("सचिन के कितने पैसे बने?", "weaver_week_pay", "सचिन"),
+    ("सचिन का पगार कितना?", "weaver_week_pay", "सचिन"),
+])
+def test_unknown_name_is_still_a_question_about_that_name(transcript, intent, name):
+    check(transcript, {"intent": intent, "weaver_name": name, "type": None})
+
+
+@pytest.mark.parametrize("transcript,intent", [
+    ("या आठवड्याचे किती पैसे?", "my_week_pay"),
+    ("आठवड्याचे पैसे किती?", "my_week_pay"),     # "the week's", not a name
+    ("आजचे किती मीटर झाले?", "my_week_metres"),  # "today's"
+    ("इस हफ्ते के कितने पैसे?", "my_week_pay"),
+    ("हफ्ते के कितने पैसे?", "my_week_pay"),
+    ("मेरे कितने पैसे बने?", "my_week_pay"),
+])
+def test_time_words_are_not_names(transcript, intent):
+    check(transcript, {"intent": intent, "weaver_name": None})
+
+
 def test_named_question_still_wins_over_my():
     check("माझ्या गणेशचे किती पैसे?", {"intent": "weaver_week_pay", "weaver_name": "Ganesh"})
 

@@ -45,6 +45,7 @@ MESSAGES = {
         "unknown_weaver": "हा विणकर सापडला नाही.",
         "need_weaver": "कोणाचे? विणकराचे नाव सांगा.",
         "question_not_understood": "मला प्रश्न समजला नाही. पुन्हा सांगा.",
+        "payslip": "{name}: {period}, {metres} मीटर, {rupees} रुपये.",
     },
     "hi": {
         "confirm_output": "मशीन {loom}, {metres} मीटर.",
@@ -75,8 +76,26 @@ MESSAGES = {
         "unknown_weaver": "यह बुनकर नहीं मिला.",
         "need_weaver": "किसका? बुनकर का नाम बताइए.",
         "question_not_understood": "सवाल समझ नहीं आया. फिर से बोलिए.",
+        "payslip": "{name}: {period}, {metres} मीटर, {rupees} रुपये.",
     },
 }
+
+MONTHS = {
+    "mr": "जानेवारी फेब्रुवारी मार्च एप्रिल मे जून जुलै ऑगस्ट सप्टेंबर ऑक्टोबर नोव्हेंबर डिसेंबर".split(),
+    "hi": "जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर".split(),
+}
+_TO = {"mr": "ते", "hi": "से"}
+
+
+def period_text(start, end, lang: str) -> str:
+    """"7 ते 9 डिसेंबर", "30 नोव्हेंबर ते 6 डिसेंबर", or "9 डिसेंबर" (Hindi: "से")."""
+    months = MONTHS.get(lang, MONTHS["mr"])
+    to = _TO.get(lang, _TO["mr"])
+    if start == end:
+        return f"{start.day} {months[start.month - 1]}"
+    if (start.year, start.month) == (end.year, end.month):
+        return f"{start.day} {to} {end.day} {months[end.month - 1]}"
+    return f"{start.day} {months[start.month - 1]} {to} {end.day} {months[end.month - 1]}"
 
 REASONS = {
     "mr": {"warp_break": "ताणा तुटला", "weft_break": "बाणा तुटला", "beam_change": "बीम बदल",
