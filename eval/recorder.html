@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="mr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maag · record sentences</title>
+  <style>
+    :root { color-scheme: dark; --bg: #0e0e0e; --surface: #1b1b1b; --line: #3a3a3a; --text: #fff;
+            --muted: #cfcfcf; --mic: #ffd23f; --yes: #15803d; --no: #b91c1c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 20px/1.4 "Nirmala UI", "Noto Sans Devanagari", system-ui, sans-serif; }
+    main { max-width: 620px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 24px; margin: 4px 0 4px; }
+    .hint { color: var(--muted); font-size: 16px; margin: 0 0 14px; }
+    .progress { height: 10px; background: var(--surface); border-radius: 6px; overflow: hidden; margin-bottom: 6px; }
+    .progress span { display: block; height: 100%; background: var(--yes); width: 0; }
+    .count { font-size: 16px; color: var(--muted); margin-bottom: 14px; }
+    .card { padding: 18px; border: 3px solid var(--line); border-radius: 18px; background: var(--surface); }
+    .group { font-size: 15px; color: var(--muted); }
+    .sentence { font-size: 34px; font-weight: 800; margin: 8px 0 4px; line-height: 1.3; }
+    .saved { color: #4ade80; font-size: 16px; min-height: 1.3em; }
+    .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+    button { min-height: 64px; border: 0; border-radius: 14px; font: inherit; font-weight: 800; cursor: pointer; color: #fff; }
+    #rec { grid-column: 1 / -1; background: var(--mic); color: #111; font-size: 24px; }
+    #rec.on { background: var(--no); color: #fff; }
+    #play { background: #2d2d2d; }
+    #save { background: var(--yes); }
+    #skip, #prev { background: #2d2d2d; font-weight: 400; font-size: 17px; min-height: 48px; }
+    button:disabled { opacity: 0.4; cursor: default; }
+    .error { color: #ff8a80; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>वाक्ये रेकॉर्ड करा <span class="hint">Record the test sentences</span></h1>
+  <p class="hint">प्रत्येक वाक्य नेहमीसारखे बोला (अंक शब्दांत बोला). Read each sentence the way you'd
+    normally say it; say the numbers as words. <b>Space</b> starts and stops recording.</p>
+  <div class="progress"><span id="bar"></span></div>
+  <div id="count" class="count"></div>
+  <div class="card">
+    <div id="group" class="group"></div>
+    <div id="sentence" class="sentence"></div>
+    <div id="status" class="saved"></div>
+    <div class="buttons">
+      <button id="rec" type="button">● रेकॉर्ड · Record</button>
+      <button id="play" type="button" disabled>▶ ऐका · Play</button>
+      <button id="save" type="button" disabled>✓ जतन, पुढे · Save, next</button>
+      <button id="prev" type="button">← मागील · Previous</button>
+      <button id="skip" type="button">पुढील → · Skip</button>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const GROUPS = { "mr": "मराठी", "mr+hi": "मराठी + हिंदी", "mr+en": "मराठी + English", "hi": "हिंदी" };
+let cases = [], i = 0, recorder = null, chunks = [], clip = null;
+
+async function load() {
+  cases = await (await fetch("/cases")).json();
+  const first = cases.findIndex((c) => !c.recorded);
+  i = first === -1 ? 0 : first;
+  show();
+}
+
+function show() {
+  const c = cases[i];
+  const done = cases.filter((x) => x.recorded).length;
+  $("bar").style.width = `${(done / cases.length) * 100}%`;
+  $("count").textContent = `${done} / ${cases.length} रेकॉर्ड झाली · recorded` + (done === cases.length ? " ✓ सगळी झाली! All done." : "");
+  $("group").textContent = `${i + 1}. ${GROUPS[c.group] || c.group}`;
+  $("sentence").textContent = c.transcript;
+  $("status").textContent = c.recorded ? "✓ आधीच रेकॉर्ड केले (पुन्हा करू शकता) · already recorded" : "";
+  $("status").className = "saved";
+  clip = null;
+  $("play").disabled = !c.recorded;
+  $("save").disabled = true;
+}
+
+async function toggle() {
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+    chunks = [];
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      clip = new Blob(chunks, { type: "audio/webm" });
+      $("rec").classList.remove("on");
+      $("rec").textContent = "● पुन्हा · Record again";
+      $("play").disabled = false;
+      $("save").disabled = false;
+    };
+    recorder.start();
+    $("rec").classList.add("on");
+    $("rec").textContent = "■ थांबा · Stop";
+    $("status").textContent = "";
+  } catch (err) {
+    $("status").textContent = "मायक्रोफोन मिळाला नाही · Allow the microphone and try again";
+    $("status").className = "saved error";
+  }
+}
+
+function play() {
+  const src = clip ? URL.createObjectURL(clip) : `/clips/${cases[i].id}?t=${Date.now()}`;
+  new Audio(src).play();
+}
+
+async function save() {
+  if (!clip) return;
+  const r = await fetch(`/clips/${cases[i].id}`, { method: "POST", headers: { "Content-Type": "audio/webm" }, body: clip });
+  if (!r.ok) { $("status").textContent = "जतन झाले नाही · Could not save"; $("status").className = "saved error"; return; }
+  cases[i].recorded = true;
+  next();
+}
+
+function next() { i = Math.min(i + 1, cases.length - 1); show(); $("rec").textContent = "● रेकॉर्ड · Record"; }
+function prev() { i = Math.max(i - 1, 0); show(); $("rec").textContent = "● रेकॉर्ड · Record"; }
+
+$("rec").addEventListener("click", toggle);
+$("play").addEventListener("click", play);
+$("save").addEventListener("click", save);
+$("skip").addEventListener("click", next);
+$("prev").addEventListener("click", prev);
+document.addEventListener("keydown", (e) => { if (e.code === "Space" && !e.repeat) { e.preventDefault(); toggle(); } });
+load();
+</script>
+</body>
+</html>

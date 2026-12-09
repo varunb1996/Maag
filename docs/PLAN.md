@@ -116,6 +116,29 @@ building.
 logged correctly through our own model, and the audio eval prints accuracy per
 language group.
 
+### First experiment: Whisper small (December 2026)
+
+I recorded the 40 eval sentences in my own voice (`eval/record_server.py`) and
+ran them through Whisper small (int8, `faster-whisper`) on my laptop (Ryzen 5
+7520U, 4 cores, 7 GB RAM, no GPU), then through the normal parser
+(`eval/run_speech_eval.py`):
+
+```
+Language group     intent     loom   metres   overall
+Marathi             30.0%    33.3%     0.0%     25.0%
+Marathi+Hindi       30.0%    16.7%     0.0%     20.0%
+Marathi+English     10.0%     0.0%     0.0%      5.0%
+Hindi               70.0%    33.3%     0.0%     45.0%
+```
+
+About 4 seconds per sentence, and much slower when the laptop ran short of
+memory. The model can't really hear Marathi number words (बेचाळीस came out as
+"भे चाईस"), Marathi-only words (सहा चालू झाला → "सहाजा लुचा ला"), or mixed
+English ("machine 2 वर 38 meter" → "zier ga ga ga…"). Hindi does best, but
+still with spellings the parser doesn't know (नमबर, मेटार).
+
+**Verdict:** not good enough. Whisper small stays out of the product.
+
 ## Stage 5: Finishing for the portfolio
 
 - Tests run on every push with GitHub Actions (free for public repos), with a
