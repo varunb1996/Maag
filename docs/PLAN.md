@@ -22,9 +22,15 @@ Two rules carry over from the prototype:
 | End of day | Nothing | An 8 pm summary for the owner, on screen and read aloud, with a free "share on WhatsApp" button |
 | Speech | The browser's speech recognition (Chrome and Edge only, needs Google or Microsoft online) | Our own open-source speech model on the server, so any browser works and no voice leaves the machine; browser speech stays as a fallback |
 
-## Stage 1: Sign-in and multiple sheds
+## Stage 1: Sign-in and multiple sheds ✅ done
 
 The foundation everything else needs.
+
+One thing found while testing it, to fix in Stage 2: if a weaver asks about
+someone who isn't in their shed ("गणेशचे किती पैसे?" where there is no Ganesh),
+the name isn't recognised and Maag answers with the weaver's *own* total. That's
+safe (nobody else's numbers), but it should say "this weaver isn't in your shed"
+instead.
 
 - New tables: `sheds`, `users` (owner or weaver, linked to a shed), and sign-in sessions.
   Existing tables gain a `shed_id`.

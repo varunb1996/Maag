@@ -1,4 +1,5 @@
-// Maag front end: role picker, hold- or tap-to-talk, read-back, yes/no, number pad, owner table.
+// Maag front end, talk screen: hold- or tap-to-talk, read-back, yes/no, number pad, owner table.
+// Sign-in and shed settings are in account.js.
 // Plain JS, no build step. All understanding happens on the server (/api/*).
 "use strict";
 
@@ -76,8 +77,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const params = new URLSearchParams(location.search);
 
 const state = {
-  role: null,          // "weaver" | "owner"
-  weaver: null,        // {id, name, display_name}
+  me: null,            // /api/me: {role, user, shed}; the server decides who this is
   lang: store("lang") || "mr-IN",
   entry: null,         // last /api/parse or /api/confirm reply for a pending entry
   fails: 0,            // consecutive failed tries
@@ -115,9 +115,16 @@ async function api(path, body) {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   };
   const res = await fetch(path, opts);
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) {
+    const err = new Error(`${path}: ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
+
+// The signed-in person (from /api/me), set by account.js.
+function isOwner() { return !!state.me && state.me.role === "owner"; }
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -229,7 +236,7 @@ function renderVoices() {
 }
 
 // Small grey line at the bottom of the talk screen, only when there is no
-// Marathi or Hindi voice. (The talk screen is never shown on the role picker.)
+// Marathi or Hindi voice. (It sits on the talk screen, never on the sign-in screens.)
 function renderVoiceNote() {
   const note = $("voice-note");
   if (!window.speechSynthesis || indianVoices().length) { note.hidden = true; return; }
@@ -412,9 +419,9 @@ async function submit(alts) {
   state.busy = true;
   showLive(alts[0], false);
   try {
-    if (state.role === "owner") {
+    if (isOwner()) {
       const res = await api("/api/ask", {
-        transcript: alts[0], alternatives: alts.slice(1), role: "owner", ...langs(),
+        transcript: alts[0], alternatives: alts.slice(1), ...langs(),
       });
       onAnswer(res);
       loadSummary();
@@ -423,11 +430,12 @@ async function submit(alts) {
     } else {
       const res = await api("/api/parse", {
         transcript: alts[0], alternatives: alts.slice(1),
-        role: "weaver", weaver_id: state.weaver.id, language: state.lang, ...langs(),
+        language: state.lang, ...langs(),
       });
       onParse(res);
     }
   } catch (err) {
+    if (err.status === 401) { state.busy = false; return signedOut(); }  // session ended
     console.error(err);
     showCard({ kind: "error", text: ui().offline });
     speak(said().offline);
@@ -542,7 +550,7 @@ function showCard(args) {
 }
 
 function render() {
-  const owner = state.role === "owner";
+  const owner = isOwner();
   const entry = state.entry;
   $("mic-wrap").hidden = !SR;
   $("no-voice").hidden = !!SR;
@@ -555,7 +563,13 @@ function render() {
   $("mic-hint").textContent = session ? (session.mode === "tap" ? s.listenTap : s.listenHold)
     : owner ? s.holdOwner
     : !entry ? s.hold : entry.ask_field ? s.holdAnswer : s.holdYesNo;
-  if (state.role) $("who").textContent = owner ? s.owner : state.weaver.display_name;
+  if (state.me) {
+    $("who").textContent = owner ? `${s.owner} · ${state.me.user.display_name}`
+      : state.me.user.display_name;
+    $("shed-line").textContent = state.me.shed.name
+      + (state.me.shed.is_demo ? " · डेमो · Demo" : "");
+  }
+  $("open-settings").hidden = !owner;
   $("yes").replaceChildren(s.yes, " ", el("span", { className: "en", textContent: "Yes" }));
   $("no").replaceChildren(s.no, " ", el("span", { className: "en", textContent: "No" }));
   $("cancel").textContent = s.cancel;
@@ -679,33 +693,24 @@ function setLang(lang) {
 
 // --- screens -----------------------------------------------------------
 
-async function showPicker() {
-  state.role = null; state.weaver = null; state.entry = null;
+// Forget everything about the last person (on sign-out or switching users).
+function resetTalk() {
+  state.me = null; state.entry = null; state.summary = null;
   state.fails = 0; state.padOn = false; resetPad();
+  if (session) { session.rec.abort?.(); session = null; setListening(false); }
   if (window.speechSynthesis) speechSynthesis.cancel();
-  $("picker").hidden = false; $("talk").hidden = true;
-  $("back").hidden = true; $("who").textContent = "";
-  try {
-    const weavers = await api("/api/weavers");
-    $("weaver-cards").replaceChildren(...weavers.map((w) => el("button", {
-      type: "button", className: "card",
-      onclick: () => openTalk("weaver", w),
-    }, el("span", { className: "card-name", textContent: w.display_name }),
-       el("span", { className: "card-sub", textContent: w.name }))));
-  } catch (err) {
-    $("weaver-cards").replaceChildren(el("p", { textContent: ui().offline }));
-  }
+  $("card").hidden = true;
+  $("who").textContent = "";
+  showLive("", false);
 }
 
-function openTalk(role, weaver = null) {
-  state.role = role; state.weaver = weaver;
-  $("picker").hidden = true; $("talk").hidden = false;
-  $("back").hidden = false;
-  $("card").hidden = true;
-  showLive("", false);
-  if (role === "owner") loadSummary();
+// Open the talk screen for a signed-in person (`me` from /api/me).
+function openTalk(me) {
+  resetTalk();
+  state.me = me;
+  showScreen("talk");   // account.js
+  if (isOwner()) loadSummary();
   render();
-  window.scrollTo(0, 0);
 }
 
 // --- wiring ------------------------------------------------------------
@@ -736,8 +741,6 @@ function wire() {
   $("no").addEventListener("click", () => submit([ui().no]));
   $("cancel").addEventListener("click", () => submit([ui().no]));
   $("replay").addEventListener("click", () => speak(state.lastSpoken));
-  $("back").addEventListener("click", showPicker);
-  $("owner-card").addEventListener("click", () => openTalk("owner"));
   $("text-toggle").addEventListener("click", () => { state.textOn = true; render(); $("text-input").focus(); });
 
   $("text-form").addEventListener("submit", (e) => {
@@ -764,4 +767,4 @@ function wire() {
 
 wire();
 loadVoices();
-showPicker();
+// account.js (loaded next) checks the session and opens the right screen.

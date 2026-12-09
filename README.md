@@ -17,7 +17,8 @@ livelihoods and small business).
 
 ## What it looks like in use
 
-A weaver taps his name, taps the big yellow mic and says:
+A weaver signs in on the shed's phone (the shed's code once, then his name and a
+4-digit PIN, all on a big number pad), taps the yellow mic and says:
 
 > सात नंबरवर आज 42 मीटर *(loom 7, 42 metres today)*
 
@@ -60,10 +61,29 @@ docker compose up
 Then open **http://localhost:8000** in **Chrome or Edge** and allow the microphone
 when it asks.
 
-The first time it starts, it creates a small database with **sample data**: one
-shed with 8 looms, four weavers (Ganesh, Suresh, Ramesh and Mahesh), three days
-of entries, and a rate of ₹2.50 per metre. Your entries are kept between restarts.
-If you want the sample data back, run `docker compose down -v`.
+The quickest way to look around is the **demo shed** on the first screen: tap a
+weaver's name or "मालक म्हणून पहा" (as the owner) and you're in, with no sign-up.
+It has 8 looms, four weavers (Ganesh, Suresh, Ramesh and Mahesh), three days of
+entries and a rate of ₹2.50 per metre. If you'd rather sign in like a weaver would,
+the demo shed's code is `100001` and every demo weaver's PIN is `1234`.
+
+To set up a shed of your own, choose **मालक** (owner) → "नवीन शेड नोंदवा", and
+register with a mobile number and password. Under **⚙ सेटिंग्ज** you'll find your
+shed's 6-digit code. You can add weavers with their PINs there, say who runs which
+loom, and change the rate.
+
+Everything is kept between restarts. If you want to start again from just the
+demo shed, run `docker compose down -v`. A database from the first, single-shed
+version of Maag upgrades itself the first time the new version starts.
+
+### How sign-in works
+
+- Each shed's weavers, looms and entries are completely separate.
+- The server always decides who you are from your sign-in session. It never trusts
+  the page, so even a hand-made request can't get a weaver someone else's pay.
+- Passwords and PINs are stored only as salted hashes. The session lives in a
+  cookie that page scripts can't read.
+- Five wrong PINs or passwords lock that account for five minutes.
 
 ### A few notes on voice
 
@@ -144,11 +164,13 @@ app/
   numbers.py    number words in Marathi, Hindi and English, plus Devanagari digits
   messages.py   everything Maag says, in Marathi and Hindi
   queries.py    weekly pay and metres, lowest loom, stoppage time
-  db.py         database tables and the sample data
-  static/       the page itself
+  db.py         database tables, upgrades, and the demo shed
+  auth.py       password and PIN hashing, sign-in sessions
+  static/       the page: app.js (talking), account.js (sign-in and settings)
 eval/           the 40 test sentences and the script that scores them
 tests/          automated tests
-SPEC.md         the original spec I worked from
+SPEC.md         the original hackathon spec I worked from
+docs/PLAN.md    the plan for turning the prototype into a full product
 ```
 
 The understanding part is plain rules, not AI, and it runs entirely on your own
@@ -156,9 +178,11 @@ machine. A number only counts as a loom if it's next to a word like नंबर
 मशीन, and only counts as metres if it's next to मीटर. Pay is always confirmed
 metres times the piece rate, and "this week" means the last seven days.
 
-The API is small: `POST /api/parse`, `POST /api/confirm`, `POST /api/ask` and
-`GET /api/owner/summary`. While it's running you can try them at
-http://localhost:8000/docs.
+The main API calls are `POST /api/parse`, `POST /api/confirm` and `POST /api/ask`
+for talking, `/api/auth/...` for signing in, and `/api/owner/...` for the owner's
+pages. While it's running you can see them all at http://localhost:8000/docs.
 
-This is a hackathon prototype for a single shed, so there's no login, no support
-for multiple sheds, and no dashboards beyond the one weekly table.
+Maag started as a hackathon prototype for a single shed. I'm now building it into
+a complete product, one stage at a time. Sign-in and multiple sheds are done;
+the owner dashboard, the 8 pm summary and our own speech model are next. The
+plan is in [docs/PLAN.md](docs/PLAN.md).

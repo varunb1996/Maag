@@ -12,23 +12,145 @@
     <button id="back" class="icon-btn" type="button" aria-label="मागे (Back)" hidden>←</button>
     <div class="brand"><span class="brand-mr">माग</span><span class="brand-en">Maag</span></div>
     <div id="who" class="who"></div>
+    <button id="logout" class="icon-btn" type="button" aria-label="बाहेर पडा (Sign out)"
+            title="बाहेर पडा · Sign out" hidden>⏻</button>
   </header>
 
   <main>
-    <!-- Role picker -->
-    <section id="picker" class="screen">
-      <h1 class="title">तुम्ही कोण? <span class="en">Who are you?</span></h1>
-      <p class="section-label">विणकर <span class="en">Weaver</span></p>
-      <div id="weaver-cards" class="cards"></div>
-      <p class="section-label">मालक <span class="en">Owner</span></p>
-      <button id="owner-card" type="button" class="card card-owner">
-        <span class="card-name">मालक</span>
-        <span class="card-sub">हिशोब आणि प्रश्न · Accounts and questions</span>
-      </button>
+    <!-- Start: sign in, or try the demo shed -->
+    <section id="start" class="screen" hidden>
+      <h1 class="title">माग <span class="en">Voice bookkeeping for powerloom sheds</span></h1>
+      <p class="lede">विणकर बोलून मीटर नोंदवतात, मालक बोलून हिशोब विचारतो.
+        <span class="en">Weavers log metres by speaking; the owner asks for the accounts out loud.</span></p>
+      <div class="cards">
+        <button id="go-weaver" type="button" class="card">
+          <span class="card-name">विणकर</span>
+          <span class="card-sub">Weaver · पिनने आत या</span>
+        </button>
+        <button id="go-owner" type="button" class="card card-owner">
+          <span class="card-name">मालक</span>
+          <span class="card-sub">Owner · sign in</span>
+        </button>
+      </div>
+      <section class="demo" aria-labelledby="demo-title">
+        <h2 id="demo-title">डेमो पहा <span class="en">Try the demo shed</span></h2>
+        <p class="hint">नमुना माहिती, नोंदणी नाही. <span class="en">Sample data, no sign-up.
+          Every demo weaver's PIN is 1234.</span></p>
+        <div id="demo-weavers" class="cards"></div>
+        <button id="demo-owner" type="button" class="card card-owner card-wide">
+          <span class="card-name">मालक म्हणून पहा</span>
+          <span class="card-sub">See it as the owner</span>
+        </button>
+      </section>
+    </section>
+
+    <!-- Weaver sign-in: shed code, name, PIN; all on number pads, no typing -->
+    <section id="weaver-signin" class="screen" hidden>
+      <div id="code-step">
+        <h1 class="title">शेड कोड <span class="en">Shed code</span></h1>
+        <p class="hint">मालकाकडून ६ अंकी कोड घ्या. <span class="en">Ask your owner for the 6-digit code.</span></p>
+        <output id="code-value" class="pad-value">&nbsp;</output>
+        <div id="code-pad" class="pad-grid"></div>
+        <p id="code-error" class="form-error" role="alert"></p>
+      </div>
+      <div id="name-step" hidden>
+        <h1 class="title">तुमचे नाव <span class="en">Your name</span></h1>
+        <div id="signin-names" class="cards"></div>
+        <button id="change-code" type="button" class="btn-link">शेड बदला · Change shed</button>
+      </div>
+      <div id="pin-step" hidden>
+        <h1 class="title"><span id="pin-name"></span> <span class="en">PIN</span></h1>
+        <p class="hint">तुमचा ४ अंकी पिन. <span class="en">Your 4-digit PIN.</span></p>
+        <output id="pin-value" class="pad-value pin-dots">&nbsp;</output>
+        <div id="pin-pad" class="pad-grid"></div>
+        <p id="pin-error" class="form-error" role="alert"></p>
+      </div>
+    </section>
+
+    <!-- Owner sign-in and registration -->
+    <section id="owner-signin" class="screen" hidden>
+      <form id="login-form" class="form" autocomplete="on">
+        <h1 class="title">मालक लॉगिन <span class="en">Owner sign in</span></h1>
+        <label>मोबाइल नंबर <span class="en">Mobile number</span>
+          <input name="phone" inputmode="numeric" autocomplete="tel" maxlength="10" required></label>
+        <label>पासवर्ड <span class="en">Password</span>
+          <input name="password" type="password" autocomplete="current-password" required></label>
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-primary">आत या · Sign in</button>
+        <button type="button" id="go-register" class="btn-link">नवीन शेड नोंदवा · Register a new shed</button>
+      </form>
+      <form id="register-form" class="form" hidden>
+        <h1 class="title">नवीन शेड <span class="en">Register a shed</span></h1>
+        <label>शेडचे नाव <span class="en">Shed name</span>
+          <input name="shed_name" maxlength="80" required></label>
+        <label>तुमचे नाव <span class="en">Your name</span>
+          <input name="owner_name" maxlength="80" autocomplete="name" required></label>
+        <label>मोबाइल नंबर <span class="en">Mobile number (10 digits)</span>
+          <input name="phone" inputmode="numeric" autocomplete="tel" maxlength="10" required></label>
+        <label>पासवर्ड <span class="en">Password (at least 6 characters)</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="6" required></label>
+        <div class="form-row">
+          <label>माग <span class="en">Looms</span>
+            <input name="loom_count" type="number" min="1" max="500" value="8" required></label>
+          <label>दर ₹/मीटर <span class="en">Rate per metre</span>
+            <input name="piece_rate_per_metre" type="number" min="0.01" step="0.01" value="2.50" required></label>
+        </div>
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-primary">शेड तयार करा · Create shed</button>
+        <button type="button" id="go-login" class="btn-link">आधीच खाते आहे? · Sign in instead</button>
+      </form>
+    </section>
+
+    <!-- Owner: shed settings, weavers, looms -->
+    <section id="settings" class="screen" hidden>
+      <h1 class="title">सेटिंग्ज <span class="en">Shed settings</span></h1>
+      <div class="code-box">
+        <span>शेड कोड · Shed code</span>
+        <strong id="set-code"></strong>
+        <span class="hint">विणकर या कोडने आत येतात. <span class="en">Weavers sign in with this code.</span></span>
+      </div>
+      <form id="settings-form" class="form">
+        <label>शेडचे नाव <span class="en">Shed name</span> <input name="name" maxlength="80" required></label>
+        <div class="form-row">
+          <label>दर ₹/मीटर <span class="en">Rate</span>
+            <input name="piece_rate_per_metre" type="number" min="0.01" step="0.01" required></label>
+          <label>माग <span class="en">Looms</span>
+            <input name="loom_count" type="number" min="1" max="500" required></label>
+          <label>कमाल मीटर <span class="en">Max per entry</span>
+            <input name="max_metres_per_entry" type="number" min="1" required></label>
+        </div>
+        <p class="form-msg" role="status"></p>
+        <button class="btn btn-primary">जतन करा · Save</button>
+      </form>
+
+      <h2 class="sub">विणकर <span class="en">Weavers</span></h2>
+      <div id="weaver-list" class="rows"></div>
+      <form id="add-weaver-form" class="form form-card">
+        <h3>नवीन विणकर <span class="en">Add a weaver</span></h3>
+        <label>नाव (मराठी / हिंदी) <span class="en">Name, as spoken</span>
+          <input name="display_name" maxlength="60" placeholder="उदा. विठ्ठल" required></label>
+        <label>इंग्रजीत नाव <span class="en">Name in English (optional)</span>
+          <input name="name" maxlength="60" placeholder="e.g. Vitthal"></label>
+        <div class="form-row">
+          <label>भाषा <span class="en">Language</span>
+            <select name="language_group">
+              <option value="mr">मराठी</option><option value="mr+hi">मराठी + हिंदी</option>
+              <option value="mr+en">मराठी + English</option><option value="hi">हिंदी</option>
+            </select></label>
+          <label>पिन <span class="en">4-digit PIN</span>
+            <input name="pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required></label>
+        </div>
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-primary">जोडा · Add</button>
+      </form>
+
+      <h2 class="sub">माग <span class="en">Who runs each loom</span></h2>
+      <div id="loom-list" class="loom-grid"></div>
     </section>
 
     <!-- Talk screen, shared by weaver and owner -->
     <section id="talk" class="screen" hidden>
+      <p id="shed-line" class="shed-line"></p>
       <div class="prefs">
         <div id="lang" class="seg" role="group" aria-label="बोलण्याची भाषा (Speech language)">
           <span class="seg-label">बोली</span>
@@ -89,6 +211,7 @@
       <button id="text-toggle" type="button" class="btn-link small">⌨ लिहून सांगा · Type instead</button>
 
       <div id="examples" class="examples" hidden></div>
+      <button id="open-settings" type="button" class="btn-link" hidden>⚙ सेटिंग्ज · Shed settings, weavers and looms</button>
 
       <section id="summary" class="summary" hidden>
         <h2 id="summary-title">या आठवड्याचा हिशोब <span class="en">Last 7 days</span></h2>
@@ -109,5 +232,6 @@
   </main>
 
   <script src="/static/app.js"></script>
+  <script src="/static/account.js"></script>
 </body>
 </html>

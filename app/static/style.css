@@ -77,7 +77,7 @@ button:focus-visible, input:focus-visible { outline: 4px solid var(--mic); outli
 
 main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
 
-/* --- role picker ----------------------------------------------------- */
+/* --- cards (start screen, weaver names) -------------------------------- */
 .title { font-size: 34px; margin: 8px 0 20px; }
 .section-label { margin: 20px 0 10px; font-size: 18px; color: var(--muted); font-weight: 700; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -220,6 +220,59 @@ main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
 .summary td:first-child { font-weight: 700; }
 .summary tfoot td { font-weight: 800; border-bottom: 0; border-top: 2px solid var(--text); }
 .rate { margin: 10px 0 0; font-size: 17px; color: var(--muted); }
+
+/* --- start screen, sign-in, settings ---------------------------------- */
+.lede { margin: -8px 0 20px; font-size: 19px; color: var(--muted); }
+.hint { margin: 4px 0 12px; font-size: 16px; color: var(--muted); }
+.demo { margin-top: 28px; padding: 18px 16px; border: 2px dashed var(--line); border-radius: var(--radius); }
+.demo h2 { margin: 0 0 4px; font-size: 22px; }
+.card-wide { width: 100%; margin-top: 12px; min-height: 90px; }
+.shed-line { margin: -4px 0 12px; font-size: 16px; color: var(--muted); text-align: center; }
+
+.pin-dots { letter-spacing: 0.3em; text-align: center; }
+#code-value { text-align: center; letter-spacing: 0.15em; }
+#code-pad, #pin-pad { margin-bottom: 8px; }
+
+.form { display: flex; flex-direction: column; gap: 14px; }
+.form label { display: flex; flex-direction: column; gap: 6px; font-size: 18px; font-weight: 700; }
+.form input, .form select {
+  min-height: 56px; padding: 0 14px; border: 3px solid var(--line); border-radius: 14px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 20px; font-weight: 400;
+}
+.form input:focus, .form select:focus { border-color: var(--mic); outline: none; }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.form-error { min-height: 1.2em; margin: 0; font-size: 17px; color: #ff8a80; }
+.form-msg { min-height: 1.2em; margin: 0; font-size: 17px; color: var(--done); }
+.btn-primary { min-height: 64px; font-size: 24px; background: var(--yes); }
+.form-card { margin-top: 16px; padding: 16px; border: 2px solid var(--line); border-radius: var(--radius);
+             background: var(--surface); }
+.form-card h3 { margin: 0; font-size: 20px; }
+
+.code-box { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 20px;
+            padding: 16px; border: 3px solid var(--mic); border-radius: var(--radius); text-align: center; }
+.code-box strong { font-size: 44px; letter-spacing: 0.12em; color: var(--mic);
+                   font-variant-numeric: tabular-nums; }
+.sub { margin: 28px 0 10px; font-size: 24px; }
+
+.rows { display: flex; flex-direction: column; gap: 10px; }
+.weaver-row { padding: 12px 14px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); }
+.weaver-row.is-inactive { opacity: 0.55; }
+.weaver-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 22px; }
+.weaver-name .hint { margin: 0; }
+.weaver-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.weaver-actions input {
+  width: 9em; min-height: 44px; padding: 0 10px; border: 2px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 17px;
+}
+.btn-small { min-height: 44px; padding: 0 12px; border: 2px solid var(--line); border-radius: 10px;
+             background: var(--surface-2); font-size: 16px; }
+.row-msg { font-size: 15px; color: var(--muted); }
+
+.loom-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.loom-cell { display: flex; flex-direction: column; gap: 6px; padding: 10px; font-weight: 700;
+             border: 2px solid var(--line); border-radius: 14px; background: var(--surface); }
+.loom-cell select { min-height: 48px; border: 2px solid var(--line); border-radius: 10px;
+                    background: var(--bg); color: var(--text); font: inherit; font-size: 18px; }
 
 /* One small grey line, only when no Marathi/Hindi voice exists. */
 .voice-note { margin: 32px 0 0; font-size: 14px; line-height: 1.5; color: #9a9a9a; text-align: center; }
