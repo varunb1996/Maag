@@ -4,6 +4,11 @@
 
 **Keeping a powerloom shed's books by voice, in Marathi and Hindi.**
 
+**Try it live: [maag.onrender.com](https://maag.onrender.com)**. Open it in Chrome or
+Edge and allow the microphone, then tap a name under "डेमो पहा" (try the demo). It
+runs on Render's free plan, so the first visit after a quiet spell takes a few
+seconds to wake up, and the demo data resets now and then.
+
 In the powerloom sheds of Solapur, weavers are paid by the metre. At the end of
 the week someone has to work out how many metres each weaver made and how much
 he is owed, and most small shed owners don't keep proper written records. Notes
@@ -124,6 +129,7 @@ under "सगळे दिवस" (all days). To hear the day so far at any time
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/varunb1996/Maag)
 
+The live demo at [maag.onrender.com](https://maag.onrender.com) runs this way.
 The repository has a `render.yaml`, so Render can build and run it from the same
 Dockerfile. With a Render account: **New + → Blueprint →** pick this repository →
 **Apply** (or use the button above). Render gives you an `https://….onrender.com`
