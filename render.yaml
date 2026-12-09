@@ -1,0 +1,23 @@
+# Render Blueprint: deploys Maag from this repository's Dockerfile.
+# In Render: New + → Blueprint → pick this repository → Apply.
+#
+# Free plan notes:
+# - No permanent disk on the free plan, so the SQLite database starts fresh
+#   (with the demo shed) whenever the service restarts or redeploys.
+# - The service sleeps after about 15 minutes without visitors; the first visit
+#   after that takes a little while to wake it. The 8 pm summary is still made:
+#   the app fills in any missed summaries the next time the owner opens it.
+# - Render serves it over HTTPS, which the browser needs for the microphone.
+services:
+  - type: web
+    name: maag
+    runtime: docker
+    plan: free
+    region: singapore          # closest Render region to Maharashtra
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    autoDeploy: true           # redeploy on every push to the default branch
+    envVars:
+      - key: MAAG_DB
+        value: /data/maag.db

@@ -120,6 +120,25 @@ tap. (That uses WhatsApp's ordinary share link, so it's free.) Past days are
 under "सगळे दिवस" (all days). To hear the day so far at any time, ask
 **"आजचा हिशोब?"** (or "आज का हिसाब?" in Hindi).
 
+### Putting it online (Render, free)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/varunb1996/Maag)
+
+The repository has a `render.yaml`, so Render can build and run it from the same
+Dockerfile. With a Render account: **New + → Blueprint →** pick this repository →
+**Apply** (or use the button above). Render gives you an `https://….onrender.com`
+address, and HTTPS is what lets the microphone work on phones too.
+
+On Render's free plan:
+
+- There's no permanent disk, so the database starts fresh with the demo shed
+  every time the service restarts or redeploys. That's fine for showing Maag to
+  people, but not for keeping a real shed's records.
+- It goes to sleep after about 15 minutes without visitors, and the first visit
+  after that takes a little while. The 8 pm summary isn't lost: Maag fills in any
+  missed summaries the next time the owner opens it.
+- Anyone with the link can try the demo shed or register a shed of their own.
+
 ### A few notes on voice
 
 - Speech recognition comes from the browser, so it needs Chrome or Edge and an

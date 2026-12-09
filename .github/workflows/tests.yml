@@ -49,3 +49,27 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+
+  render:
+    name: Runs the way Render runs it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t maag .
+      - name: Start it with a host-chosen PORT, as Render does
+        run: docker run -d --name maag -e PORT=10000 -p 10000:10000 maag
+      - name: The main screen loads on that port
+        run: |
+          for i in $(seq 1 30); do curl -fs http://localhost:10000/ > page.html && break; sleep 2; done
+          grep -q "Use Chrome for voice" page.html
+      - name: Behind an HTTPS proxy, the sign-in cookie is Secure
+        run: |
+          curl -fs -D headers.txt -o /dev/null -H 'X-Forwarded-Proto: https' \
+               -H 'Content-Type: application/json' -d '{"role": "owner"}' \
+               http://localhost:10000/api/auth/demo
+          grep -i '^set-cookie:' headers.txt | tee cookie.txt
+          grep -qi 'secure' cookie.txt
+      - name: Logs
+        if: always()
+        run: docker logs maag
