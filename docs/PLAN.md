@@ -161,7 +161,13 @@ If Maag ever runs on a bigger machine, the tools are ready: record with
 `eval/record_server.py`, score with `eval/run_speech_eval.py`, and IndicConformer
 is the model to try next.
 
-## Stage 5: Finishing for the portfolio
+## Stage 5: Finishing for the portfolio ✅ done
+
+Tests, the eval and a real `docker compose up` check run on every push. The README
+has screenshots and an architecture diagram, the start screen explains how it
+works, and the eval has grown to 80 sentences (all passing). I left out the
+animated GIF, because the screenshots show the same screens without needing
+another tool.
 
 - Tests run on every push with GitHub Actions (free for public repos), with a
   badge in the README.

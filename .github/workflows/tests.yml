@@ -1,0 +1,51 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: Tests and language-group eval
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Tests
+        run: python -m pytest -q
+      - name: Eval (accuracy per language group)
+        run: python eval/run_eval.py --misses
+
+  docker:
+    name: docker compose up
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        run: docker compose up -d --build
+      - name: The main screen loads, with no keys set
+        run: |
+          for i in $(seq 1 30); do curl -fs http://localhost:8000/ > page.html && break; sleep 2; done
+          grep -q "Use Chrome for voice" page.html
+      - name: The demo shed is there
+        run: |
+          curl -fs http://localhost:8000/api/sheds/100001/weavers | tee weavers.json
+          grep -q '"display_name"' weavers.json
+      - name: Sign in to the demo and ask for Ganesh's pay
+        run: |
+          curl -fs -c cookies.txt -H 'Content-Type: application/json' \
+               -d '{"role": "owner"}' http://localhost:8000/api/auth/demo > /dev/null
+          curl -fs -b cookies.txt -H 'Content-Type: application/json' \
+               -d '{"transcript": "गणेशचे या आठवड्याचे किती पैसे?"}' \
+               http://localhost:8000/api/ask | tee answer.json
+          grep -q '"intent":"weaver_week_pay"' answer.json
+      - name: Logs
+        if: always()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down -v

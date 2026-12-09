@@ -1,5 +1,7 @@
 # Maag (माग)
 
+[![tests](https://github.com/varunb1996/Maag/actions/workflows/tests.yml/badge.svg)](https://github.com/varunb1996/Maag/actions/workflows/tests.yml)
+
 **Keeping a powerloom shed's books by voice, in Marathi and Hindi.**
 
 In the powerloom sheds of Solapur, weavers are paid by the metre. At the end of
@@ -13,7 +15,12 @@ owner can then ask questions out loud and get the answer spoken back, worked out
 from what was actually confirmed.
 
 I built it for the Scaler × Wispr "India Runs on Voice" hackathon (Round 2,
-livelihoods and small business).
+livelihoods and small business). I was selected for the final round. I
+couldn't travel to it, so I kept building Maag into a complete product instead.
+
+| Start | A weaver logs metres | The owner's 8 pm summary | Looms, with one behind | A payslip |
+|---|---|---|---|---|
+| <img src="docs/images/1-start.png" width="160" alt="Start screen: weaver or owner sign-in, and the demo shed"> | <img src="docs/images/2-read-back.png" width="160" alt="Read-back card: loom 7, 42 metres, with yes and no buttons"> | <img src="docs/images/3-owner-summary.png" width="160" alt="Owner screen with the 8 pm summary card"> | <img src="docs/images/4-looms.png" width="160" alt="Dashboard: metres per loom, loom 7 marked behind"> | <img src="docs/images/5-payslip.png" width="160" alt="Payslip for Ganesh: metres and pay per day"> |
 
 ## What it looks like in use
 
@@ -141,13 +148,18 @@ uvicorn --factory app.main:create_app --port 8000
 
 With Docker: `docker compose run --rm maag python -m pytest -q`.
 
+Every push to GitHub runs the tests and the eval, and also starts the app with
+`docker compose up` and checks the main screen and a spoken question from
+outside the container (`.github/workflows/tests.yml`). The badge at the top
+shows the latest result.
+
 ### Is anyone understood worse than others?
 
 This was the question I cared about most. A voice tool that works well for one
 group of speakers and badly for another isn't fair to the people it's meant for.
-So `eval/cases.jsonl` has 40 sentences, written the way Chrome actually returns
-them, with ten each in Marathi, Marathi mixed with Hindi, Marathi mixed with
-English, and Hindi. `eval/run_eval.py` checks whether Maag got the loom, the
+So `eval/cases.jsonl` started with 40 sentences, written the way Chrome actually
+returns them, with ten each in Marathi, Marathi mixed with Hindi, Marathi mixed
+with English, and Hindi. `eval/run_eval.py` checks whether Maag got the loom, the
 metres and the meaning right for each group.
 
 The first run showed a real gap. Marathi+English speakers were only understood
@@ -176,14 +188,46 @@ Hindi                 10   100.0%   100.0%   100.0%    100.0%
 Gap (best-worst)            0.0 pts    0.0 pts    0.0 pts    0.0 pts
 ```
 
-I should be honest that 40 sentences I wrote myself is a small test. It doesn't
-mean Maag is perfect in a real shed. The next step is recording real weavers and
-adding what they actually say.
+Later I added 40 more sentences, 10 per group, covering corrections, a loom
+running again, "my own total" and the day's summary. All 80 pass in every group.
+
+I should be honest that sentences I wrote myself are a limited test, even 80 of
+them. I know how the parser works, so I can't easily surprise it. Passing them
+doesn't mean Maag is perfect in a real shed. The next step is recording real
+weavers and adding what they actually say.
 
 ## How it's put together
 
 It's a small FastAPI app with SQLite and a plain HTML/JavaScript front end, with
-no build step.
+no build step. Speech stays in the browser. The server only ever sees text, and
+it does all the understanding and the sums.
+
+```mermaid
+flowchart LR
+  subgraph Phone["Phone or laptop browser"]
+    Mic["🎤 Speech recognition<br/>(Chrome / Edge, mr-IN or hi-IN)"]
+    Page["Maag page<br/>app.js · account.js · dashboard.js"]
+    Voice["🔊 Read-back<br/>(Marathi or Hindi voice)"]
+  end
+  subgraph Server["Maag server (FastAPI, one container)"]
+    API["API<br/>sign-in session → shed"]
+    Parser["parser.py + numbers.py<br/>text → entry / yes-no / question"]
+    Queries["queries.py<br/>pay, looms, stoppages, 8 pm summary"]
+    Words["messages.py<br/>reply in Marathi or Hindi,<br/>numbers as words"]
+    DB[("SQLite<br/>sheds · weavers · entries<br/>change history · summaries")]
+    Timer["8 pm timer"]
+  end
+  Mic -- "up to 5 guesses (text)" --> Page
+  Page -- "text" --> API
+  API --> Parser
+  API --> Queries
+  Queries <--> DB
+  API <--> DB
+  Timer --> Queries
+  API --> Words
+  Words -- "reply text + speech text" --> Page
+  Page --> Voice
+```
 
 ```
 app/
