@@ -353,6 +353,21 @@ def test_time_words_are_not_names(transcript, intent):
     check(transcript, {"intent": intent, "weaver_name": None})
 
 
+# "हिशोब" (the account): today's summary, unless it's someone's account.
+@pytest.mark.parametrize("transcript,intent,name", [
+    ("आजचा हिशोब?", "day_summary", None),
+    ("आजचा हिशोब सांगा", "day_summary", None),
+    ("हिशोब", "day_summary", None),
+    ("आज का हिसाब?", "day_summary", None),
+    ("today summary", "day_summary", None),
+    ("गणेशचा हिशोब", "weaver_week_pay", "Ganesh"),
+    ("माझा हिशोब", "my_week_pay", None),
+    ("मेरा हिसाब", "my_week_pay", None),
+])
+def test_summary_question(transcript, intent, name):
+    check(transcript, {"intent": intent, "weaver_name": name, "type": None})
+
+
 def test_named_question_still_wins_over_my():
     check("माझ्या गणेशचे किती पैसे?", {"intent": "weaver_week_pay", "weaver_name": "Ganesh"})
 

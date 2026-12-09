@@ -16,7 +16,7 @@ from decimal import Decimal
 from statistics import median
 
 from app import db
-from app.messages import duration, period_text, t
+from app.messages import duration, period_text, reason_text, t
 
 WEEK_DAYS = 7
 BEHIND_SHARE = 0.9   # a loom below 90% of the shed's median loom is "behind"
@@ -234,6 +234,97 @@ def payslip(conn: sqlite3.Connection, weaver_id: int, start: date, end: date,
             "text": payslip_text(weaver["display_name"], start, end, metres, total, lang)}
 
 
+# --- the 8 pm summary ----------------------------------------------------------
+
+SUMMARY_HOUR = 20     # 8 pm, shed time
+CATCH_UP_DAYS = 7     # missed summaries are made for at most this many days back
+
+
+def day_summary(conn: sqlite3.Connection, shed_id: int, day: date, until: datetime) -> dict:
+    """What happened in a shed from midnight on `day` until `until`: metres and
+    pay, metres per weaver, the lowest loom, stoppages and why, and entries still
+    waiting for a yes or no. Language-free: summary_text() words it."""
+    lo = datetime.combine(day, datetime.min.time()).isoformat()
+    # Up to and including `until` (stored times have whole seconds).
+    hi = (until.replace(microsecond=0) + timedelta(seconds=1)).isoformat()
+    rows = _output_rows(conn, shed_id, lo, hi)
+    per_weaver: dict[int, int] = {}
+    per_loom: dict[int, int] = {}
+    for r in rows:
+        per_weaver[r["weaver_id"]] = per_weaver.get(r["weaver_id"], 0) + r["metres"]
+        per_loom[r["loom"]] = per_loom.get(r["loom"], 0) + r["metres"]
+    weavers = [{"id": w["id"], "name": w["name"], "display_name": w["display_name"],
+                "metres": per_weaver[w["id"]]}
+               for w in db.list_weavers(conn, shed_id) if per_weaver.get(w["id"])]
+    lowest = None
+    if rows:
+        looms = range(1, db.get_settings(conn, shed_id)["loom_count"] + 1)
+        n = min(looms, key=lambda x: (per_loom.get(x, 0), x))
+        lowest = {"loom": n, "metres": per_loom.get(n, 0)}
+    intervals = stoppage_intervals(conn, shed_id, lo, hi, until)
+    pay = sum((_money(r["metres"], r["rate"]) for r in rows), Decimal(0))
+    pending = conn.execute("SELECT COUNT(*) FROM entries WHERE shed_id = ? AND status = 'pending' "
+                           "AND created_at >= ? AND created_at < ?", (shed_id, lo, hi)).fetchone()[0]
+    return {"day": day.isoformat(), "until": until.replace(microsecond=0).isoformat(),
+            "total_metres": sum(r["metres"] for r in rows), "total_pay": float(pay),
+            "pay_text": format_rupees(pay), "weavers": weavers, "lowest": lowest,
+            "stoppages": {"minutes": int(sum(i["seconds"] for i in intervals) // 60),
+                          "by_reason": _grouped(intervals, "reason", "reason")},
+            "pending": pending}
+
+
+def summary_text(data: dict, lang: str = "mr", so_far: bool = False) -> str:
+    """"9 डिसेंबरचा हिशोब. एकूण 336 मीटर, 840 रुपये. गणेश 90, ... मीटर. ..."."""
+    day = date.fromisoformat(data["day"])
+    parts = [t(lang, "summary_head_today") if so_far
+             else t(lang, "summary_head", date=period_text(day, day, lang))]
+    if data["total_metres"]:
+        parts.append(t(lang, "summary_total", metres=data["total_metres"], rupees=data["pay_text"]))
+        parts.append(t(lang, "summary_weavers", list=", ".join(
+            f"{w['display_name']} {w['metres']}" for w in data["weavers"])))
+        if data["lowest"]:
+            parts.append(t(lang, "summary_lowest", **data["lowest"]))
+    stops = data["stoppages"]
+    if stops["minutes"]:
+        reasons = ", ".join(f"{reason_text(lang, r['reason']) or t(lang, 'reason_other')} "
+                            f"{duration(r['minutes'], lang)}" for r in stops["by_reason"])
+        parts.append(t(lang, "summary_stops", duration=duration(stops["minutes"], lang),
+                       reasons=reasons))
+    elif data["total_metres"]:
+        parts.append(t(lang, "summary_no_stops"))
+    if data["pending"] == 1:
+        parts.append(t(lang, "summary_pending_one"))
+    elif data["pending"] > 1:
+        parts.append(t(lang, "summary_pending_many", count=data["pending"]))
+    if len(parts) == 1:
+        parts.append(t(lang, "summary_empty_today" if so_far else "summary_empty"))
+    return " ".join(parts)
+
+
+def ensure_daily_summaries(conn: sqlite3.Connection, shed_id: int, now: datetime) -> list[dict]:
+    """Store the 8 pm summary for every day whose 8 pm has passed and that has
+    none yet: today once it's 8 pm, and any days missed while the server was off
+    (up to CATCH_UP_DAYS back). Days before the shed existed are skipped, unless
+    the shed already has entries on them. Returns the summaries just made."""
+    shed = db.get_shed(conn, shed_id)
+    created = datetime.fromisoformat(shed["created_at"])
+    first = db.first_entry_day(conn, shed_id)
+    start = min(created.date(), date.fromisoformat(first)) if first else created.date()
+    start = max(start, now.date() - timedelta(days=CATCH_UP_DAYS))
+    made = []
+    day = start
+    while day <= now.date():
+        cutoff = datetime.combine(day, datetime.min.time()).replace(hour=SUMMARY_HOUR)
+        had_entries = first is not None and first <= day.isoformat()
+        if (now >= cutoff and (cutoff > created or had_entries)
+                and not db.has_summary(conn, shed_id, day.isoformat())):
+            data = day_summary(conn, shed_id, day, cutoff)
+            if db.save_summary(conn, shed_id, day.isoformat(), data, now):
+                made.append(data)
+        day += timedelta(days=1)
+    return made
+
+
 def payslip_text(name: str, start: date, end: date, metres: int, pay: Decimal,
                  lang: str) -> str:
     return t(lang, "payslip", name=name, period=period_text(start, end, lang), metres=metres,
@@ -298,8 +389,12 @@ def answer(conn: sqlite3.Connection, parsed: dict, *, shed_id: int, role: str,
             return _reply(intent, t(lang, "not_allowed"), {"error": "not_allowed"})
         return _week_reply(intent, intent, weaver, weaver_week(conn, weaver["id"], now), lang)
 
-    if intent in ("lowest_loom_today", "stoppage_time_today") and role != "owner":
+    if intent in ("lowest_loom_today", "stoppage_time_today", "day_summary") and role != "owner":
         return _reply(intent, t(lang, "owner_only"), {"error": "owner_only"})
+
+    if intent == "day_summary":   # "आजचा हिशोब?": today so far
+        data = day_summary(conn, shed_id, now.date(), now)
+        return _reply(intent, summary_text(data, lang, so_far=True), data)
 
     if intent == "lowest_loom_today":
         lowest = lowest_loom_today(conn, shed_id, now)

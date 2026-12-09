@@ -25,9 +25,11 @@ sentence, never a Marathi one.
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -42,13 +44,15 @@ from app import auth, db
 from app.messages import reason_text, t
 from app.numbers import find_numbers, spoken_text
 from app.parser import parse
-from app.queries import answer, format_rupees, payslip, period_bounds, period_report, weaver_week
+from app.queries import (answer, day_summary, ensure_daily_summaries, format_rupees, payslip,
+                         period_bounds, period_report, summary_text, weaver_week)
 
 STATIC = Path(__file__).parent / "static"
 
 LOG_INTENTS = {"log_output", "log_stop", "log_start"}
 QUESTION_INTENTS = {"weaver_week_pay", "weaver_week_metres", "my_week_pay", "my_week_metres",
-                    "lowest_loom_today", "stoppage_time_today"}
+                    "lowest_loom_today", "stoppage_time_today", "day_summary"}
+SUMMARY_TIMER_SECONDS = 60   # how often the server checks whether it's time for the 8 pm summary
 
 Lang = Literal["mr", "hi"]
 Pin = Field(pattern=r"^\d{4}$")
@@ -244,8 +248,37 @@ def create_app(db_path: str | None = None, clock: Callable[[], datetime] = db.no
     lock = threading.RLock()     # one SQLite connection shared across request threads
     doubts: dict[int, str] = {}  # pending entry id -> field the weaver said was wrong
 
-    app = FastAPI(title="Maag", description="Voice bookkeeping for powerloom sheds")
+    def run_daily_summaries() -> list[dict]:
+        """Make any 8 pm summaries that are due, for every shed. Safe to call often."""
+        with lock:
+            now = clock()
+            return [s for shed in db.list_sheds(conn)
+                    for s in ensure_daily_summaries(conn, shed["id"], now)]
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        # While the server runs, check every minute whether it's 8 pm somewhere.
+        # Opening the app also makes any summary that's due, so a server that was
+        # asleep at 8 pm still catches up.
+        stop = threading.Event()
+
+        def timer():
+            while True:
+                try:
+                    run_daily_summaries()
+                except Exception:   # never let the timer die; the next tick retries
+                    logging.exception("daily summary timer")
+                if stop.wait(SUMMARY_TIMER_SECONDS):
+                    return
+        thread = threading.Thread(target=timer, name="daily-summaries", daemon=True)
+        thread.start()
+        yield
+        stop.set()
+
+    app = FastAPI(title="Maag", description="Voice bookkeeping for powerloom sheds",
+                  lifespan=lifespan)
     app.state.conn = conn
+    app.state.run_daily_summaries = run_daily_summaries
 
     @app.middleware("http")
     async def always_revalidate(request, call_next):
@@ -604,6 +637,29 @@ def create_app(db_path: str | None = None, clock: Callable[[], datetime] = db.no
                      session: Session = Depends(owner_only)):
         with lock:
             return period_report(conn, session.shed_id, *when, now=clock())
+
+    def summary_reply(data: dict, req: Voiced, so_far: bool = False) -> dict:
+        reply = {"day": data["day"], "data": data}
+        return voiced(reply, lambda l: summary_text(data, l, so_far=so_far), req)
+
+    @app.get("/api/owner/summaries")
+    def owner_summaries(limit: int = Query(14, ge=1, le=60), lang: Lang = "mr",
+                        speech_lang: Lang | None = None, session: Session = Depends(owner_only)):
+        """Stored 8 pm summaries, newest first. Makes any that are due first."""
+        with lock:
+            ensure_daily_summaries(conn, session.shed_id, clock())
+            req = Voiced(lang=lang, speech_lang=speech_lang)
+            return [{**summary_reply(s["data"], req), "created_at": s["created_at"]}
+                    for s in db.list_summaries(conn, session.shed_id, limit)]
+
+    @app.get("/api/owner/summaries/today")
+    def owner_summary_today(lang: Lang = "mr", speech_lang: Lang | None = None,
+                            session: Session = Depends(owner_only)):
+        """Today so far, at any time (not stored)."""
+        with lock:
+            now = clock()
+            return summary_reply(day_summary(conn, session.shed_id, now.date(), now),
+                                 Voiced(lang=lang, speech_lang=speech_lang), so_far=True)
 
     @app.get("/api/owner/payslip/{weaver_id}")
     def owner_payslip(weaver_id: int, when: tuple[date, date] = Depends(period),

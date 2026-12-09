@@ -12,6 +12,7 @@ Schema versions (PRAGMA user_version):
   2  each confirmed output keeps the rate it was confirmed at (so a later rate
      change never rewrites pay already earned), and corrections are recorded
      in entry_changes
+  3  daily_summaries: the 8 pm summary, stored once per shed per day
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from app.auth import UNUSABLE, demo_pin_hash
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SAMPLE_TRANSCRIPT = "(sample data)"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 DEMO_SHED_CODE = "100001"
 DEMO_SHED_NAME = "नमुना शेड · Sample shed"
@@ -99,6 +100,14 @@ CREATE TABLE IF NOT EXISTS entry_changes (
     note       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS entry_changes_entry ON entry_changes (entry_id);
+CREATE TABLE IF NOT EXISTS daily_summaries (
+    id         INTEGER PRIMARY KEY,
+    shed_id    INTEGER NOT NULL REFERENCES sheds(id),
+    day        TEXT NOT NULL,                        -- YYYY-MM-DD
+    created_at TEXT NOT NULL,
+    data       TEXT NOT NULL,                        -- JSON; the text is made per language on read
+    UNIQUE (shed_id, day)                            -- once per shed per day, never twice
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,                     -- sha256 of the cookie value
     shed_id    INTEGER NOT NULL REFERENCES sheds(id),
@@ -496,6 +505,40 @@ def entry_changes(conn: sqlite3.Connection, entry_id: int) -> list[dict]:
     return [{"at": r["changed_at"], "by_role": r["by_role"], "by_id": r["by_id"],
              "before": json.loads(r["before"]), "after": json.loads(r["after"]),
              "note": r["note"]} for r in rows]
+
+
+# --- daily summaries ------------------------------------------------------
+
+def list_sheds(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM sheds ORDER BY id").fetchall()
+
+
+def first_entry_day(conn: sqlite3.Connection, shed_id: int) -> str | None:
+    row = conn.execute("SELECT MIN(substr(created_at, 1, 10)) AS d FROM entries WHERE shed_id = ?",
+                       (shed_id,)).fetchone()
+    return row["d"] if row else None
+
+
+def has_summary(conn: sqlite3.Connection, shed_id: int, day: str) -> bool:
+    return conn.execute("SELECT 1 FROM daily_summaries WHERE shed_id = ? AND day = ?",
+                        (shed_id, day)).fetchone() is not None
+
+
+def save_summary(conn: sqlite3.Connection, shed_id: int, day: str, data: dict,
+                 created_at: datetime) -> bool:
+    """Store a day's summary. False if that day already had one (it is never replaced)."""
+    cur = conn.execute("INSERT OR IGNORE INTO daily_summaries (shed_id, day, created_at, data) "
+                       "VALUES (?, ?, ?, ?)",
+                       (shed_id, day, ts(created_at), json.dumps(data, ensure_ascii=False)))
+    conn.commit()
+    return cur.rowcount == 1
+
+
+def list_summaries(conn: sqlite3.Connection, shed_id: int, limit: int = 14) -> list[dict]:
+    rows = conn.execute("SELECT day, created_at, data FROM daily_summaries WHERE shed_id = ? "
+                        "ORDER BY day DESC LIMIT ?", (shed_id, limit)).fetchall()
+    return [{"day": r["day"], "created_at": r["created_at"], "data": json.loads(r["data"])}
+            for r in rows]
 
 
 # --- sessions -----------------------------------------------------------

@@ -49,6 +49,7 @@ QUESTION = _n("किती कितना कितनी कितने क�
               "काय क्या how which what")
 PAY_PREFIX = _p("पैस पैश रुपय रुपए पगार मजुरी pay money salar wage पेमेंट सॅलरी सैलरी सॅलेरी")
 LOWEST = _n("कमी कम lowest least minimum लोएस्ट")
+SUMMARY_PREFIX = _p("हिशोब हिशेब हिसाब summary समरी")   # "the account": the day's summary
 STOP_PREFIX = _p("बंद रुक थांब stop स्टॉप")
 # Running again. Not "चल": "बिजली चली गई" means the power went.
 START_PREFIX = _p("चालू चालु सुरू सुरु शुरू start running स्टार्ट रनिंग")
@@ -181,12 +182,14 @@ def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
     is_stop_word = _has_prefix(tokens, STOP_PREFIX)
     is_negated = any(t in NO for t in tokens)
     loom, metres, clash, unplaced = _assign(tokens, nums)
+    has_summary = _has_prefix(tokens, SUMMARY_PREFIX)
     has_pay = _has_prefix(tokens, PAY_PREFIX)
     has_metre_word = _has_prefix(tokens, METRE_PREFIX)
-    about_self = is_question or any(t in SELF for t in tokens)
+    says_self = any(t in SELF for t in tokens)
+    about_self = is_question or says_self
 
-    # 1. Owner / weaver questions.
-    if weaver and has_pay:
+    # 1. Owner / weaver questions. "गणेशचा हिशोब" (Ganesh's account) is his pay.
+    if weaver and (has_pay or has_summary):
         return _result(intent="weaver_week_pay", weaver_name=weaver, confidence="high")
     if weaver and has_metre_word and (is_question or not nums):
         return _result(intent="weaver_week_metres", weaver_name=weaver, confidence="high")
@@ -198,12 +201,17 @@ def parse(transcript: str, *, loom_count: int = 8, max_metres: int = 150,
     # A name this shed doesn't have is still someone else's name: "सचिनचे किती
     # पैसे?" asks about सचिन, not about me. The API answers "not found" (owner)
     # or "only your own account" (weaver).
-    if (not weaver and (has_pay or (has_metre_word and not nums))
-            and not any(t in SELF for t in tokens)):
+    if (not weaver and (has_pay or has_summary or (has_metre_word and not nums))
+            and not says_self):
         stranger = _unknown_name(tokens)
         if stranger:
-            intent = "weaver_week_pay" if has_pay else "weaver_week_metres"
+            intent = "weaver_week_pay" if has_pay or has_summary else "weaver_week_metres"
             return _result(intent=intent, weaver_name=stranger, confidence="high")
+    # "हिशोब" alone is the shed's day so far; "माझा हिशोब" is my own account.
+    if not weaver and has_summary:
+        if says_self:
+            return _result(intent="my_week_pay", confidence="high")
+        return _result(intent="day_summary", confidence="high")
     # No name: "माझे किती पैसे?" / "किती पैसे?" is about the speaker. The
     # API answers a weaver with his own total and asks the owner "whose?".
     if not weaver and has_pay and about_self:
