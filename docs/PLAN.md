@@ -73,7 +73,13 @@ the time of the upgrade.
 values in tests, and a correction changes pay while keeping the record of the
 original.
 
-## Stage 3: The 8 pm summary
+## Stage 3: The 8 pm summary ✅ done
+
+The summary covers the day from midnight to 8 pm. It's made once per shed per
+day, by a timer that checks every minute while the server runs, and also
+whenever the owner opens the app. So if the server was off at 8 pm, the missed
+days are filled in later (up to a week back). Asking "आजचा हिशोब?" at any time
+gives the day so far.
 
 - Every day at 8 pm (shed time), Maag writes a summary: metres per weaver,
   the lowest loom, stoppage time and reasons, and any entries still waiting

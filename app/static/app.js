@@ -36,8 +36,8 @@ const STRINGS = {
     reasons: { warp_break: "ताणा तुटला", weft_break: "बाणा तुटला", beam_change: "बीम बदल",
                power_cut: "लाईट गेली", mechanical: "मशीन बिघाड", yarn_shortage: "धागा संपला",
                other: "बंद" },
-    examples: ["गणेशचे या आठवड्याचे किती पैसे?", "आज सगळ्यात कमी कोणत्या मागावर?",
-               "आज किती वेळ बंद होते?"],
+    examples: ["आजचा हिशोब?", "गणेशचे या आठवड्याचे किती पैसे?",
+               "आज सगळ्यात कमी कोणत्या मागावर?", "आज किती वेळ बंद होते?"],
   },
   hi: {
     hold: "दबाइए और बोलिए",
@@ -66,7 +66,7 @@ const STRINGS = {
     reasons: { warp_break: "ताना टूटा", weft_break: "बाना टूटा", beam_change: "बीम बदलना",
                power_cut: "बिजली गई", mechanical: "मशीन खराब", yarn_shortage: "धागा खत्म",
                other: "बंद" },
-    examples: ["गणेश के इस हफ़्ते कितने पैसे?", "आज सबसे कम किस मशीन पर?",
+    examples: ["आज का हिसाब?", "गणेश के इस हफ़्ते कितने पैसे?", "आज सबसे कम किस मशीन पर?",
                "आज मशीनें कितनी देर बंद रहीं?"],
   },
 };
@@ -710,7 +710,11 @@ function openTalk(me) {
   resetTalk();
   state.me = me;
   showScreen("talk");   // account.js
-  if (isOwner()) loadSummary();
+  $("day-summary").hidden = true;
+  if (isOwner()) {
+    loadSummary();
+    if (typeof loadLatestDaySummary === "function") loadLatestDaySummary();   // dashboard.js
+  }
   render();
 }
 

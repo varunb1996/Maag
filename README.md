@@ -103,6 +103,16 @@ week or a whole month, and go back with ◀. It has four parts:
 Changing the rate never changes pay that's already been earned. Each entry
 keeps the rate it was confirmed at.
 
+### The 8 pm summary
+
+Every evening at 8 pm, Maag writes up the shed's day: metres and pay, how much
+each weaver made, the lowest loom, how long looms were stopped and why, and any
+entries still waiting for a yes or no. The owner sees the latest one at the top
+of their screen, can hear it read aloud, and can send it on WhatsApp with one
+tap. (That uses WhatsApp's ordinary share link, so it's free.) Past days are
+under "सगळे दिवस" (all days). To hear the day so far at any time, ask
+**"आजचा हिशोब?"** (or "आज का हिसाब?" in Hindi).
+
 ### A few notes on voice
 
 - Speech recognition comes from the browser, so it needs Chrome or Edge and an
@@ -203,6 +213,6 @@ for talking, `/api/auth/...` for signing in, and `/api/owner/...` for the owner'
 pages. While it's running you can see them all at http://localhost:8000/docs.
 
 Maag started as a hackathon prototype for a single shed. I'm now building it into
-a complete product, one stage at a time. Sign-in, multiple sheds and the owner's
-dashboard are done. The 8 pm summary and our own speech model are next. The
-plan is in [docs/PLAN.md](docs/PLAN.md).
+a complete product, one stage at a time. Sign-in, multiple sheds, the owner's
+dashboard and the 8 pm summary are done. Our own speech model is next. The plan
+is in [docs/PLAN.md](docs/PLAN.md).

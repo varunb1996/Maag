@@ -364,6 +364,15 @@ main { max-width: 540px; margin: 0 auto; padding: 16px 16px 48px; }
   .dash-table tr.is-zero { color: #555; }
 }
 
+/* --- the 8 pm summary --------------------------------------------------- */
+.summary-card { margin-bottom: 14px; padding: 14px 16px; border: 2px solid var(--line); border-left: 6px solid var(--bar);
+                border-radius: var(--radius); background: var(--surface); }
+.summary-title { margin: 0 0 6px; font-size: 20px; }
+.summary-text { margin: 0; font-size: 19px; line-height: 1.5; }
+.summary-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btn-share { display: inline-flex; align-items: center; text-decoration: none; color: var(--text);
+             border-color: #25a244; }
+
 /* One small grey line, only when no Marathi/Hindi voice exists. */
 .voice-note { margin: 32px 0 0; font-size: 14px; line-height: 1.5; color: #9a9a9a; text-align: center; }
 .voice-test { margin-left: 6px; padding: 4px 6px; border: 0; background: none;

@@ -208,6 +208,13 @@
       </div>
     </section>
 
+    <!-- Owner: past 8 pm summaries -->
+    <section id="summaries" class="screen" hidden>
+      <h1 class="title">रोजचा हिशोब <span class="en">Daily summaries</span></h1>
+      <p class="hint">रोज रात्री ८ वाजता. <span class="en">Made every evening at 8 pm.</span></p>
+      <div id="summary-list" class="rows"></div>
+    </section>
+
     <!-- Owner: one weaver's payslip, printable -->
     <section id="payslip" class="screen" hidden>
       <div class="slip">
@@ -231,6 +238,16 @@
     <!-- Talk screen, shared by weaver and owner -->
     <section id="talk" class="screen" hidden>
       <p id="shed-line" class="shed-line"></p>
+      <!-- Owner: the latest 8 pm summary -->
+      <section id="day-summary" class="summary-card" hidden aria-labelledby="day-summary-title">
+        <h2 id="day-summary-title" class="summary-title">🌙 <span id="day-summary-day"></span></h2>
+        <p id="day-summary-text" class="summary-text"></p>
+        <div class="summary-actions">
+          <button id="day-summary-speak" type="button" class="btn-small">🔊 ऐका · Listen</button>
+          <a id="day-summary-share" class="btn-small btn-share" target="_blank" rel="noopener">WhatsApp</a>
+          <button id="day-summary-all" type="button" class="btn-small">सगळे दिवस · All days</button>
+        </div>
+      </section>
       <div class="prefs">
         <div id="lang" class="seg" role="group" aria-label="बोलण्याची भाषा (Speech language)">
           <span class="seg-label">बोली</span>

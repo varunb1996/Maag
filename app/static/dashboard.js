@@ -346,6 +346,59 @@ async function openPayslip(weaverId) {
   showScreen("payslip");
 }
 
+// --- the 8 pm summary -------------------------------------------------------------
+
+const SUMMARY_WORDS = {
+  mr: { listen: "🔊 ऐका", share: "WhatsApp वर पाठवा", none: "अजून रोजचा हिशोब नाही. तो रोज रात्री ८ वाजता तयार होतो." },
+  hi: { listen: "🔊 सुनें", share: "WhatsApp पर भेजें", none: "अभी कोई रोज़ का हिसाब नहीं. यह रोज़ रात 8 बजे बनता है." },
+};
+let latestSummary = null;
+
+function whatsappLink(text) {
+  // WhatsApp's ordinary share link: free, no API. The owner picks who to send it to.
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+async function fetchSummaries(limit) {
+  const q = new URLSearchParams({ limit: String(limit), ...langs() });
+  const r = await call("GET", `/api/owner/summaries?${q}`);
+  if (r.status === 401) { signedOut(); return null; }
+  return r.ok ? r.data : null;
+}
+
+// On the owner's screen: the newest summary, if it's from today or yesterday.
+async function loadLatestDaySummary() {
+  const list = await fetchSummaries(1);
+  const s = list && list[0];
+  const recent = s && (s.day === iso(today()) || s.day === iso(addDays(today(), -1)));
+  if (!recent || !isOwner()) { $("day-summary").hidden = true; return; }
+  latestSummary = s;
+  $("day-summary-day").textContent = dayLabel(s.day);
+  $("day-summary-text").textContent = num(s.text);
+  $("day-summary-share").href = whatsappLink(s.text);
+  $("day-summary-share").textContent = SUMMARY_WORDS[displayLang()].share;
+  $("day-summary-speak").textContent = SUMMARY_WORDS[displayLang()].listen;
+  $("day-summary").hidden = false;
+}
+
+async function openSummaries() {
+  showScreen("summaries");
+  const list = await fetchSummaries(30);
+  if (!list) return;
+  if (!list.length) {
+    $("summary-list").replaceChildren(el("p", { className: "hint", textContent: SUMMARY_WORDS[displayLang()].none }));
+    return;
+  }
+  const w = SUMMARY_WORDS[displayLang()];
+  $("summary-list").replaceChildren(...list.map((s) => el("article", { className: "summary-card" },
+    el("h2", { className: "summary-title", textContent: `🌙 ${dayLabel(s.day)}` }),
+    el("p", { className: "summary-text", textContent: num(s.text) }),
+    el("div", { className: "summary-actions" },
+      el("button", { type: "button", className: "btn-small", textContent: w.listen, onclick: () => speak(s.speech) }),
+      el("a", { className: "btn-small btn-share", href: whatsappLink(s.text), target: "_blank",
+                rel: "noopener", textContent: w.share })))));
+}
+
 // --- wiring -----------------------------------------------------------------------
 
 function wireDashboard() {
@@ -363,6 +416,8 @@ function wireDashboard() {
     $(id).addEventListener("change", loadEntries));
   $("slip-speak").addEventListener("click", () => { if (dash.slip) speak(dash.slip.speech); });
   $("slip-print").addEventListener("click", () => window.print());
+  $("day-summary-speak").addEventListener("click", () => { if (latestSummary) speak(latestSummary.speech); });
+  $("day-summary-all").addEventListener("click", openSummaries);
   showTab("pay");
 }
 

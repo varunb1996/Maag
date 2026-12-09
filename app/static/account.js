@@ -4,8 +4,9 @@
 
 const DEMO_CODE = "100001";
 const SCREENS = ["start", "weaver-signin", "owner-signin", "settings", "talk", "dashboard",
-                 "payslip"];
-const BACK_SCREENS = ["weaver-signin", "owner-signin", "settings", "dashboard", "payslip"];
+                 "payslip", "summaries"];
+const BACK_SCREENS = ["weaver-signin", "owner-signin", "settings", "dashboard", "payslip",
+                      "summaries"];
 const SIGNED_OUT_SCREENS = ["start", "weaver-signin", "owner-signin"];
 
 const MSG = {
@@ -330,7 +331,7 @@ function wireAccount() {
   $("logout").addEventListener("click", logout);
   $("back").addEventListener("click", () => {
     if (!$("payslip").hidden) return showScreen("dashboard");
-    if (!$("settings").hidden || !$("dashboard").hidden) return backToTalk();
+    if (!$("settings").hidden || !$("dashboard").hidden || !$("summaries").hidden) return backToTalk();
     if (!$("weaver-signin").hidden && !$("pin-step").hidden) return showStep("name-step");
     showStart();
   });
