@@ -85,6 +85,24 @@ version of Maag upgrades itself the first time the new version starts.
   cookie that page scripts can't read.
 - Five wrong PINs or passwords lock that account for five minutes.
 
+### The owner's dashboard
+
+Signed in as the owner, tap **📊 हिशोब**. You can look at the last 7 days, a
+week or a whole month, and go back with ◀. It has four parts:
+
+- **पगार (Pay):** what each weaver earned in that period, with a payslip for each
+  one that you can print or have read aloud.
+- **माग (Looms):** metres per loom, with a bar for each. Tap a loom to see each
+  day. A loom well below the shed's usual output is marked **⚠ मागे** (behind).
+- **बंद (Stoppages):** how much time was lost, by reason (warp break, power
+  cut and so on) and by loom.
+- **नोंदी (Entries):** every entry in the period. Tap one to correct the loom,
+  metres or weaver, or to reject it. Maag keeps the original and a note of who
+  changed what, and when, because wages depend on it.
+
+Changing the rate never changes pay that's already been earned. Each entry
+keeps the rate it was confirmed at.
+
 ### A few notes on voice
 
 - Speech recognition comes from the browser, so it needs Chrome or Edge and an
@@ -163,10 +181,11 @@ app/
   parser.py     turns a sentence into an entry, a yes/no, or a question
   numbers.py    number words in Marathi, Hindi and English, plus Devanagari digits
   messages.py   everything Maag says, in Marathi and Hindi
-  queries.py    weekly pay and metres, lowest loom, stoppage time
+  queries.py    pay, payslips, looms and stoppages for any period
   db.py         database tables, upgrades, and the demo shed
   auth.py       password and PIN hashing, sign-in sessions
-  static/       the page: app.js (talking), account.js (sign-in and settings)
+  static/       the page: app.js (talking), account.js (sign-in and settings),
+                dashboard.js (the owner's dashboard and payslips)
 eval/           the 40 test sentences and the script that scores them
 tests/          automated tests
 SPEC.md         the original hackathon spec I worked from
@@ -176,13 +195,14 @@ docs/PLAN.md    the plan for turning the prototype into a full product
 The understanding part is plain rules, not AI, and it runs entirely on your own
 machine. A number only counts as a loom if it's next to a word like नंबर, माग or
 मशीन, and only counts as metres if it's next to मीटर. Pay is always confirmed
-metres times the piece rate, and "this week" means the last seven days.
+metres times the rate each entry was confirmed at. When you ask by voice, "this
+week" means the last seven days.
 
 The main API calls are `POST /api/parse`, `POST /api/confirm` and `POST /api/ask`
 for talking, `/api/auth/...` for signing in, and `/api/owner/...` for the owner's
 pages. While it's running you can see them all at http://localhost:8000/docs.
 
 Maag started as a hackathon prototype for a single shed. I'm now building it into
-a complete product, one stage at a time. Sign-in and multiple sheds are done;
-the owner dashboard, the 8 pm summary and our own speech model are next. The
+a complete product, one stage at a time. Sign-in, multiple sheds and the owner's
+dashboard are done. The 8 pm summary and our own speech model are next. The
 plan is in [docs/PLAN.md](docs/PLAN.md).

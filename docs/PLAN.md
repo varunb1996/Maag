@@ -26,11 +26,11 @@ Two rules carry over from the prototype:
 
 The foundation everything else needs.
 
-One thing found while testing it, to fix in Stage 2: if a weaver asks about
-someone who isn't in their shed ("गणेशचे किती पैसे?" where there is no Ganesh),
-the name isn't recognised and Maag answers with the weaver's *own* total. That's
-safe (nobody else's numbers), but it should say "this weaver isn't in your shed"
-instead.
+One thing found while testing it: if a weaver asked about someone who isn't in
+their shed ("गणेशचे किती पैसे?" where there is no Ganesh), the name wasn't
+recognised and Maag answered with the weaver's *own* total. That was safe
+(nobody else's numbers) but wrong. It was fixed in Stage 2: the weaver now hears
+the "only your own account" rule, and the owner hears "this weaver wasn't found".
 
 - New tables: `sheds`, `users` (owner or weaver, linked to a shed), and sign-in sessions.
   Existing tables gain a `shed_id`.
@@ -51,7 +51,13 @@ instead.
 reach another weaver's totals even with hand-made requests (tested), and the
 whole existing flow works after signing in.
 
-## Stage 2: Owner dashboard
+## Stage 2: Owner dashboard ✅ done
+
+One decision came up while building it. Changing the piece rate used to
+re-price every entry, so a rate change would quietly rewrite last month's
+payslips. Now each entry keeps the rate it was confirmed at, and a new rate only
+applies from then on. Entries from before this change got their shed's rate at
+the time of the upgrade.
 
 - **Payslips:** one per weaver per week, with metres per day, rate and total,
   printable and spoken.
