@@ -37,7 +37,7 @@ def _p(words: str) -> tuple[str, ...]:
 LOOM_EXACT = _n("माग मागावर मागवर मागाचा मागाची मागाचे मागाला मागात मागा मागाने "
                 "loom looms लूम नं")
 LOOM_PREFIX = _p("नंबर number मशीन मशिन machine")
-METRE_PREFIX = _p("मीटर मिटर meter metre")
+METRE_PREFIX = _p("मीटर मिटर मेटर meter metre")
 METRE_WEAK = _n("मी मि m mtr")   # "मी" is also "I": only used if no loom word is next to it
 
 # Each list also has the English words as Chrome's Marathi/Hindi recognisers

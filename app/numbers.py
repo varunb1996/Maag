@@ -50,6 +50,7 @@ _VARIANTS = {
     "तेहतीस": 33, "एकेचाळीस": 41, "चौवेचाळीस": 44, "एक्कावन": 51, "त्रेपन": 53,
     "चोपन": 54, "पंचावन": 55, "अठ्ठावन": 58,
     # Hindi (बावन, छप्पन, सत्तावन are already Hindi canonical forms)
+    "पैतालीस": 45, "पैतीस": 35, "तैतीस": 33,   # the dot (anusvara) dropped
     "छः": 6, "छे": 6, "छै": 6, "पन्द्रह": 15, "अट्ठारह": 18, "इकत्तीस": 31,
     "तेतीस": 33, "उनचालीस": 39, "चवालीस": 44, "छयालीस": 46, "इकावन": 51,
     "तिरपन": 53, "चौसठ": 64, "सरसठ": 67, "पिचहत्तर": 75, "अठत्तर": 78,
@@ -92,17 +93,22 @@ _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789
 _ZERO_WIDTH = dict.fromkeys(map(ord, "‌‍"))  # ZWNJ, ZWJ
 _NUKTA = "़"
 _CHANDRABINDU, _ANUSVARA = "ँ", "ं"
+# A nasal written as a half letter before another consonant (नम्बर, बन्द, सम्पला)
+# is the same sound as the dot (नंबर, बंद, संपला); recognisers use either.
+_HALF_NASAL = re.compile("[ङञणनम]्(?=[क-ह])")
 
 
 def normalize(text: str) -> str:
     """Fold the spelling differences STT output varies on.
 
     Lowercases, converts Devanagari digits to ASCII, drops nukta and
-    zero-width joiners, and treats chandrabindu as anusvara.
+    zero-width joiners, treats chandrabindu as anusvara, and writes a
+    half-letter nasal before a consonant as anusvara.
     """
     text = unicodedata.normalize("NFD", text.lower())
     text = text.translate(_ZERO_WIDTH).replace(_NUKTA, "").replace(_CHANDRABINDU, _ANUSVARA)
-    return unicodedata.normalize("NFC", text).translate(_DEVANAGARI_DIGITS)
+    text = _HALF_NASAL.sub(_ANUSVARA, unicodedata.normalize("NFC", text))
+    return text.translate(_DEVANAGARI_DIGITS)
 
 
 def _spellings(table: dict[int, str]) -> list[tuple[str, int]]:

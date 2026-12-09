@@ -368,6 +368,20 @@ def test_summary_question(transcript, intent, name):
     check(transcript, {"intent": intent, "weaver_name": name, "type": None})
 
 
+# Recognisers spell a nasal either as a dot (नंबर) or a half letter (नम्बर), and
+# write "metre" as मीटर, मिटर or मेटर. All mean the same thing.
+@pytest.mark.parametrize("transcript,expected", [
+    case("hi", "सात नम्बर पर 42 मीटर", intent="log_output", loom=7, metres=42),
+    case("hi", "मशीन नम्बर तीन पर पैतालीस मेटर", intent="log_output", loom=3, metres=45),
+    case("mr", "आठ नम्बर बन्द, धागा सम्पला", intent="log_stop", loom=8, reason="yarn_shortage"),
+    case("mr", "पाच नंबरवर चाळीस मेटर", intent="log_output", loom=5, metres=40),
+    case("hi", "मशिन नम्बर दो पर पचास मीटर्स", intent="log_output", loom=2, metres=50),
+    case("hi", "पन्द्रह नम्बर पर बीस मीटर", intent="log_output", loom=15, metres=20),
+])
+def test_spelling_variants_from_real_recognisers(transcript, expected):
+    check(transcript, expected)
+
+
 def test_named_question_still_wins_over_my():
     check("माझ्या गणेशचे किती पैसे?", {"intent": "weaver_week_pay", "weaver_name": "Ganesh"})
 

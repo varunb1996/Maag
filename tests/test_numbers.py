@@ -175,6 +175,23 @@ def test_non_numbers_and_out_of_range_return_none(word):
     assert to_int(word) is None
 
 
+@pytest.mark.parametrize("word,value", [
+    ("पैतालीस", 45),        # anusvara dropped
+    ("पन्द्रह", 15),         # half-nasal instead of anusvara
+    ("छप्पन्न", 56),
+    ("पंचावन", 55),
+])
+def test_nasal_spellings(word, value):
+    assert to_int(word) == value
+
+
+def test_half_nasal_and_anusvara_normalise_the_same():
+    from app.numbers import normalize
+    assert normalize("नम्बर") == normalize("नंबर")
+    assert normalize("बन्द") == normalize("बंद")
+    assert normalize("सम्पला") == normalize("संपला")
+
+
 def test_whitespace_is_trimmed():
     assert to_int("  बेचाळीस ") == 42
 

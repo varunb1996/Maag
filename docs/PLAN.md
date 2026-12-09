@@ -93,7 +93,10 @@ gives the day so far.
 **Done when:** a test with a controllable clock produces the 8 pm summary at
 the right time, once, with the right figures, in Marathi and Hindi.
 
-## Stage 4: Our own speech model
+## Stage 4: Our own speech model: tested, not adopted
+
+Outcome first: I tested this and decided to keep the browser's speech
+recognition. Details are at the end of this section.
 
 The riskiest stage, so it starts with a small experiment before any real
 building.
@@ -138,6 +141,25 @@ English ("machine 2 वर 38 meter" → "zier ga ga ga…"). Hindi does best, b
 still with spellings the parser doesn't know (नमबर, मेटार).
 
 **Verdict:** not good enough. Whisper small stays out of the product.
+
+### Decision
+
+The next candidate was AI4Bharat's IndicConformer, which is built for Indian
+languages. But it's 2.6 GB, needs about 3 GB of free memory (more than this
+laptop has to spare), and its download is gated behind an account. I chose not
+to pursue it for now. Maag keeps using the browser's speech recognition
+(Chrome, Edge, Android), which already handles these sentences well.
+
+The experiment still improved Maag. The misheard text showed that recognisers
+write the same nasal sound two ways (नम्बर / नंबर, बन्द / बंद), and the parser
+now treats them as the same. It also accepts मेटर for "metre" and पैतालीस
+without its dot. Re-scoring Whisper's text with that change moved Marathi only
+from 25% to 30%, which confirms that the problem was the model mishearing words,
+not the parser.
+
+If Maag ever runs on a bigger machine, the tools are ready: record with
+`eval/record_server.py`, score with `eval/run_speech_eval.py`, and IndicConformer
+is the model to try next.
 
 ## Stage 5: Finishing for the portfolio
 

@@ -214,5 +214,11 @@ pages. While it's running you can see them all at http://localhost:8000/docs.
 
 Maag started as a hackathon prototype for a single shed. I'm now building it into
 a complete product, one stage at a time. Sign-in, multiple sheds, the owner's
-dashboard and the 8 pm summary are done. Our own speech model is next. The plan
-is in [docs/PLAN.md](docs/PLAN.md).
+dashboard and the 8 pm summary are done. The plan is in [docs/PLAN.md](docs/PLAN.md).
+
+I also tested replacing the browser's speech recognition with an open-source
+model running on my own laptop (Whisper small). I recorded the 40 eval sentences
+in my own voice and scored them the same way. It understood only 5–45% of them,
+depending on the language group, and its Marathi was the weakest. So Maag keeps
+using the browser. The recording and scoring tools are in `eval/`, and the full
+result is in the plan.
